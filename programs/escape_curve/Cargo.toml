@@ -1,0 +1,79 @@
+[package]
+name = "escape-curve"
+version = "0.1.0"
+edition = "2021"
+
+[lib]
+crate-type = ["cdylib", "lib"]
+name = "escape_curve"
+
+[features]
+no-entrypoint = []
+no-idl = []
+no-log-ix-name = []
+cpi = ["no-entrypoint"]
+# The program is always built without Anchor's on-chain IDL instructions
+# (`no-idl`): an IDL-tagged instruction answers `IdlInstructionStub`, so no IDL
+# account can ever be created or written on-chain. `lib.rs` refuses to compile
+# without the feature. The IDL JSON is still generated off-chain through the
+# `idl-build` feature (an off-chain IDL generator), which does not depend on it.
+default = ["no-idl"]
+idl-build = ["anchor-lang/idl-build", "anchor-spl/idl-build"]
+# Build for Solana mainnet (default: devnet). The program ids are escape_fee's
+# (escape_fee/src/program_ids.rs, the one place every EscapeHub program id is
+# written), so this turns on the `mainnet` feature of escape_fee and of
+# escape_swap: this program's own id and the ids it compiles in of escape_fee
+# and escape_swap are then mainnet's.
+mainnet = ["escape-fee/mainnet", "escape-swap/mainnet"]
+# Test-only: `create_staged_and_buy` hands back the instruction's heap use as
+# return data at its end (src/heap_probe.rs). Never enabled for a deployed
+# build; only tests/run_staged_heap_probe.sh builds a separate test binary with it.
+heap-probe = []
+
+[dependencies]
+# `event-cpi`: every event is delivered as a self-CPI (see `evcpi.rs`), which
+# needs Anchor's generated `__event_dispatch` entry point.
+anchor-lang = { workspace = true, features = ["event-cpi"] }
+anchor-spl = { workspace = true }
+# The security.txt section compiled into the deployed program (`security_txt!`
+# in lib.rs), which explorers read for the security contact.
+solana-security-txt = "=1.1.3"
+# escape_fee: the creator-fee routing CPIs (`init_routing_config`,
+# `deposit_fee`), their `CreatorFeeRouting` / `DepositSource` types, the
+# `FeeRouterConfig` the deployment gate (`unpause`) verifies, the build
+# network's id table (`with_program_id!`, this program's own id), and the
+# compile-time caller ids escape_fee pins (`ESCAPE_CURVE_PROGRAM_ID`).
+escape-fee = { path = "../escape_fee", features = ["cpi"] }
+# Atomic graduation: the curve-completing buy CPIs
+# escape_swap::initialize_canonical_pool; Anchor's `cpi` feature generates the
+# type-safe builder. The graph is acyclic (escape_curve → escape_swap →
+# escape_fee). Also the EscapeSwap `GlobalConfig` the deployment gate verifies
+# and the byte layout of the global stop EscapeSwap reads from this program's
+# GlobalConfig (`escape_swap::states::curve_pause`).
+escape-swap = { path = "../escape_swap", features = ["cpi"] }
+spl-token-2022 = "8.0.1"
+# Token-metadata interface: the metadata `Initialize` discriminator pin and the
+# `UpdateAuthority` instruction `create` uses to give up the metadata update
+# authority.
+spl-token-metadata-interface = "0.7.0"
+# `OptionalNonZeroPubkey` (the "no authority" value of `UpdateAuthority`).
+spl-pod = "0.5.1"
+# Staged launch (`create_staged_and_buy`): the instructions-sysvar read of the
+# creator's Ed25519 signature instruction (`load_instruction_at_checked`, the
+# sysvar id), the Ed25519 program id, the launch hash (the `sol_sha256`
+# syscall) and the no-allocation base58 encoding of the mint the signed
+# message names.
+solana-instructions-sysvar = "2.2.2"
+solana-sdk-ids = "2.2.1"
+solana-sha256-hasher = "2.3.0"
+five8 = "0.2.1"
+
+[dev-dependencies]
+# Unit tests: the runtime's instructions-sysvar serializer (BorrowedInstruction).
+solana-instruction = "2.3.3"
+# Golden vectors (tests/vectors/staged_launch.json): an RFC 8032 Ed25519
+# signature by a fixed TEST-ONLY key, and the JSON the vector test reads and
+# regenerates.
+curve25519-dalek = "4.1.3"
+sha2 = "0.10.9"
+serde_json = "1.0.150"

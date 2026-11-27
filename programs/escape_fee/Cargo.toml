@@ -1,0 +1,37 @@
+[package]
+name = "escape-fee"
+version = "0.1.0"
+edition = "2021"
+
+[lib]
+crate-type = ["cdylib", "lib"]
+name = "escape_fee"
+
+[features]
+no-entrypoint = []
+no-idl = []
+no-log-ix-name = []
+cpi = ["no-entrypoint"]
+# The program is always built without Anchor's on-chain IDL instructions
+# (`no-idl`): an IDL-tagged instruction answers `IdlInstructionStub`, so no IDL
+# account can ever be created or written on-chain. `lib.rs` refuses to compile
+# without the feature. The IDL JSON is still generated off-chain through the
+# `idl-build` feature (an off-chain IDL generator), which does not depend on it.
+default = ["no-idl"]
+idl-build = ["anchor-lang/idl-build", "anchor-spl/idl-build"]
+# The network the programs are built for, chosen at build time: Solana devnet
+# by default, Solana mainnet with `--features mainnet`. It selects the program
+# ids every EscapeHub program compiles in — its own and every other program's
+# (src/program_ids.rs, the one place they are written). The `mainnet` feature
+# of escape_curve and of escape_swap turns this one on, so one build carries
+# one network's ids.
+mainnet = []
+
+[dependencies]
+# `event-cpi`: every event is delivered as a self-CPI (see `evcpi.rs`), which
+# needs Anchor's generated `__event_dispatch` entry point.
+anchor-lang = { workspace = true, features = ["event-cpi"] }
+anchor-spl = { workspace = true }
+# The security.txt section compiled into the deployed program (`security_txt!`
+# in lib.rs), which explorers read for the security contact.
+solana-security-txt = "=1.1.3"

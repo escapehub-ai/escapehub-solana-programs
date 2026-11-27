@@ -1,0 +1,220 @@
+{
+  "_comment": [
+    "Staged launch golden vectors, generated from escape_curve's own implementation by",
+    "programs/escape_curve/src/instructions/staged_launch_vectors.rs (regenerate: ESCAPEHUB_WRITE_STAGED_LAUNCH_VECTORS=1",
+    "cargo test --manifest-path programs/escape_curve/Cargo.toml staged_launch_vectors). The Go backend and the",
+    "TypeScript client assert against this file. Every creator key here is TEST-ONLY: its seed is sha256 of the",
+    "public label beside it, so anyone can sign with it — never fund it, never use it outside tests."
+  ],
+  "create_staged_and_buy_discriminator_hex": "c3d325934ad1ffe1",
+  "ed25519_instruction_layout": "u8 1, u8 0, u16le 48, u16le 0xFFFF, u16le 16, u16le 0xFFFF, u16le 112, u16le len(message), u16le 0xFFFF, public key(32), signature(64), message; no accounts; the transaction's last instruction",
+  "ed25519_program_id": "Ed25519SigVerify111111111111111111111111111",
+  "instructions_sysvar_id": "Sysvar1nstructions1111111111111111111111111",
+  "launch_hash_domain": "escapehub:staged-launch:devnet",
+  "launch_hash_layout": "sha256(domain || creator(32) || fee_routing(1: 0 cashback, 1 sharing) || u32le(len name) || name || u32le(len symbol) || symbol || u32le(len uri) || uri); domain = \"escapehub:staged-launch:<network>\", the network the program is built for (devnet by default, mainnet with the mainnet feature)",
+  "mainnet": {
+    "launch_hash_domain": "escapehub:staged-launch:mainnet",
+    "network": "mainnet",
+    "program_id": "EscapeCu75SSPg24kyh7R6NvwgMUT8QEpCLY6kKHYCeD",
+    "vectors": [
+      {
+        "create_staged_and_buy": {
+          "instruction_data_hex": "c3d325934ad1ffe1faf30be8cf8189b67580f1ecc144aea80e7d30e5bd5a2bd5271b209c60e3890313000000457363617065487562205465737420436f696e060000004548544553543900000068747470733a2f2f6578616d706c652e696e76616c69642f6d657461646174612f6573636170656875622d746573742d636f696e2e6a736f6e0093a600000000000000e1f505000000000100000000000000",
+          "min_tokens_out": "1",
+          "sol_amount": "100000000"
+        },
+        "creator": "HtbsovBNuRJS6VWZTtZwNjv77gyiyn4L3a2gvvxK7LPk",
+        "creator_test_only_seed_hex": "cf91bdbef8ea23b2c3dd888d7c860496314b1f98ee4e486e1bfdb14bdc758f00",
+        "creator_test_only_seed_label": "escapehub staged-launch golden vector creator A (TEST-ONLY, publicly known, never fund)",
+        "ed25519_instruction_data_hex": "01003000ffff1000ffff7000ce00fffffaf30be8cf8189b67580f1ecc144aea80e7d30e5bd5a2bd5271b209c60e38903e2061487af2215383c46c92cbb7e0d249f44b324fae84d83664ab843682e054e77c2f653e11247e0df2b013f9a093b74b85e0f1cf48200e819f20d9c0e87740945736361706548756220746f6b656e206c61756e63680a546f6b656e3a204336514b427546534a716757655546387a6e4b39414c4c39357633535a6644384b62786e69646359626875620a4e616d653a20457363617065487562205465737420436f696e0a53796d626f6c3a204548544553540a4d657461646174613a2068747470733a2f2f6578616d706c652e696e76616c69642f6d657461646174612f6573636170656875622d746573742d636f696e2e6a736f6e0a43726561746f7220666565733a20436173686261636b",
+        "fee_routing": "cashback",
+        "label": "cashback, typical details",
+        "launch_hash_hex": "748e9aa7ee435d87443494ef0ed5a8dd7410347b11e8a255b97568f700e45ccb",
+        "message_hex": "45736361706548756220746f6b656e206c61756e63680a546f6b656e3a204336514b427546534a716757655546387a6e4b39414c4c39357633535a6644384b62786e69646359626875620a4e616d653a20457363617065487562205465737420436f696e0a53796d626f6c3a204548544553540a4d657461646174613a2068747470733a2f2f6578616d706c652e696e76616c69642f6d657461646174612f6573636170656875622d746573742d636f696e2e6a736f6e0a43726561746f7220666565733a20436173686261636b",
+        "message_utf8": "EscapeHub token launch\nToken: C6QKBuFSJqgWeUF8znK9ALL95v3SZfD8KbxnidcYbhub\nName: EscapeHub Test Coin\nSymbol: EHTEST\nMetadata: https://example.invalid/metadata/escapehub-test-coin.json\nCreator fees: Cashback",
+        "mint": "C6QKBuFSJqgWeUF8znK9ALL95v3SZfD8KbxnidcYbhub",
+        "mint_hex": "a4d2d22c6925301400bfcb4db63014058f92c3811a891624963a0059022dd72a",
+        "name": "EscapeHub Test Coin",
+        "nonce": "42643",
+        "nonce_le_hex": "93a6000000000000",
+        "signature_hex": "e2061487af2215383c46c92cbb7e0d249f44b324fae84d83664ab843682e054e77c2f653e11247e0df2b013f9a093b74b85e0f1cf48200e819f20d9c0e877409",
+        "symbol": "EHTEST",
+        "uri": "https://example.invalid/metadata/escapehub-test-coin.json"
+      },
+      {
+        "create_staged_and_buy": {
+          "instruction_data_hex": "c3d325934ad1ffe132f58c8a5acce6d800242f11eb8a3a527b137060b754cdbc5c77c5f329f2ca15200000004120636f696e206e616d652074686174206973203332206279746573206c6e670a00000054454e434841525358594b00000068747470733a2f2f6578616d706c652e696e76616c69642f6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d013d6f13000000000000f9029500000000351cdcdf02000000",
+          "min_tokens_out": "12345678901",
+          "sol_amount": "2500000000"
+        },
+        "creator": "4RvYt3WssUGsR4k9i4W2ckPrtPJy6QNv7vxdx2zVjZXS",
+        "creator_test_only_seed_hex": "6b8024ce4244dde2487411c7a4b833cfdf814aa4dc918e12d6593d5d17e6b3e6",
+        "creator_test_only_seed_label": "escapehub staged-launch golden vector creator B (TEST-ONLY, publicly known, never fund)",
+        "ed25519_instruction_data_hex": "01003000ffff1000ffff7000f000ffff32f58c8a5acce6d800242f11eb8a3a527b137060b754cdbc5c77c5f329f2ca159d43b7a6f68782fdc492f57a9fa671f31ad97972d3a8166d47a6a1f8a1b5c320f976b0ef8027175c246ffe70b740bcacd87516c7b39a064f1d6342bb80eaa30f45736361706548756220746f6b656e206c61756e63680a546f6b656e3a20435a6834626d4a6332725073386671374274505a7a53687948714b423953456b6558674b4452417a6a6875620a4e616d653a204120636f696e206e616d652074686174206973203332206279746573206c6e670a53796d626f6c3a2054454e434841525358590a4d657461646174613a2068747470733a2f2f6578616d706c652e696e76616c69642f6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d0a43726561746f7220666565733a2053686172696e67",
+        "fee_routing": "sharing",
+        "label": "sharing, the first-party bounds: 32-byte name, 10-byte symbol, 75-byte URI",
+        "launch_hash_hex": "44e0b36d127a46a73ea1f7fd8308a18fedee5fe15da9679fea976f2fd17b13d3",
+        "message_hex": "45736361706548756220746f6b656e206c61756e63680a546f6b656e3a20435a6834626d4a6332725073386671374274505a7a53687948714b423953456b6558674b4452417a6a6875620a4e616d653a204120636f696e206e616d652074686174206973203332206279746573206c6e670a53796d626f6c3a2054454e434841525358590a4d657461646174613a2068747470733a2f2f6578616d706c652e696e76616c69642f6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d0a43726561746f7220666565733a2053686172696e67",
+        "message_utf8": "EscapeHub token launch\nToken: CZh4bmJc2rPs8fq7BtPZzShyHqKB9SEkeXgKDRAzjhub\nName: A coin name that is 32 bytes lng\nSymbol: TENCHARSXY\nMetadata: https://example.invalid/mmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmm\nCreator fees: Sharing",
+        "mint": "CZh4bmJc2rPs8fq7BtPZzShyHqKB9SEkeXgKDRAzjhub",
+        "mint_hex": "abd070bda7eef75afef03ef85a352a34af4214e6b90d6990e71325d903951b4a",
+        "name": "A coin name that is 32 bytes lng",
+        "nonce": "1273661",
+        "nonce_le_hex": "3d6f130000000000",
+        "signature_hex": "9d43b7a6f68782fdc492f57a9fa671f31ad97972d3a8166d47a6a1f8a1b5c320f976b0ef8027175c246ffe70b740bcacd87516c7b39a064f1d6342bb80eaa30f",
+        "symbol": "TENCHARSXY",
+        "uri": "https://example.invalid/mmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmm"
+      },
+      {
+        "create_staged_and_buy": {
+          "instruction_data_hex": "c3d325934ad1ffe1faf30be8cf8189b67580f1ecc144aea80e7d30e5bd5a2bd5271b209c60e389031a000000c39c6ec3af63c3b864c3a920c2ab636f696ec2bb20227122205c04000000e282ac241d000000697066733a2f2f6261666b7265696578616d706c652fc3bc2e6a736f6e01674604000000000001000000000000000000000000000000",
+          "min_tokens_out": "0",
+          "sol_amount": "1"
+        },
+        "creator": "HtbsovBNuRJS6VWZTtZwNjv77gyiyn4L3a2gvvxK7LPk",
+        "creator_test_only_seed_hex": "cf91bdbef8ea23b2c3dd888d7c860496314b1f98ee4e486e1bfdb14bdc758f00",
+        "creator_test_only_seed_label": "escapehub staged-launch golden vector creator A (TEST-ONLY, publicly known, never fund)",
+        "ed25519_instruction_data_hex": "01003000ffff1000ffff7000b700fffffaf30be8cf8189b67580f1ecc144aea80e7d30e5bd5a2bd5271b209c60e3890393521acef90526bc84a9ef66b4c97748107e51a5ee2541dbd9769f02e90625c28cf0a336216d38598edb48408a9ddda7ad225d004f9149230000cef56b9a6e0845736361706548756220746f6b656e206c61756e63680a546f6b656e3a2038546a754633794446656d68464d4556447356354d635664556567476e365379336f566d584a5153476875620a4e616d653a20c39c6ec3af63c3b864c3a920c2ab636f696ec2bb20227122205c5c0a53796d626f6c3a20e282ac240a4d657461646174613a20697066733a2f2f6261666b7265696578616d706c652fc3bc2e6a736f6e0a43726561746f7220666565733a2053686172696e67",
+        "fee_routing": "sharing",
+        "label": "sharing, multi-byte UTF-8 and characters JSON escapes",
+        "launch_hash_hex": "c29c7e65677b4cb419326d081c31a8eda30ec300981c80a6a350d85e4702404c",
+        "message_hex": "45736361706548756220746f6b656e206c61756e63680a546f6b656e3a2038546a754633794446656d68464d4556447356354d635664556567476e365379336f566d584a5153476875620a4e616d653a20c39c6ec3af63c3b864c3a920c2ab636f696ec2bb20227122205c5c0a53796d626f6c3a20e282ac240a4d657461646174613a20697066733a2f2f6261666b7265696578616d706c652fc3bc2e6a736f6e0a43726561746f7220666565733a2053686172696e67",
+        "message_utf8": "EscapeHub token launch\nToken: 8TjuF3yDFemhFMEVDsV5McVdUegGn6Sy3oVmXJQSGhub\nName: Ünïcødé «coin» \"q\" \\\\\nSymbol: €$\nMetadata: ipfs://bafkreiexample/ü.json\nCreator fees: Sharing",
+        "mint": "8TjuF3yDFemhFMEVDsV5McVdUegGn6Sy3oVmXJQSGhub",
+        "mint_hex": "6edb6ae32d6e12042d120ce7bf6dbf3e3fe50fdda9e5c29e07793d340cc5ab12",
+        "name": "Ünïcødé «coin» \"q\" \\",
+        "nonce": "280167",
+        "nonce_le_hex": "6746040000000000",
+        "signature_hex": "93521acef90526bc84a9ef66b4c97748107e51a5ee2541dbd9769f02e90625c28cf0a336216d38598edb48408a9ddda7ad225d004f9149230000cef56b9a6e08",
+        "symbol": "€$",
+        "uri": "ipfs://bafkreiexample/ü.json"
+      },
+      {
+        "create_staged_and_buy": {
+          "instruction_data_hex": "c3d325934ad1ffe132f58c8a5acce6d800242f11eb8a3a527b137060b754cdbc5c77c5f329f2ca15170000004573635c75303030410a090d0b0cc285e280a8e280a95c07000000531c7fc29fc3a92600000068747470733a2f2f6578616d706c652e696e76616c69642f1d1e1f01c280c3bc5c2e6a736f6e00fc600d000000000080f0fa0200000000e803000000000000",
+          "min_tokens_out": "1000",
+          "sol_amount": "50000000"
+        },
+        "creator": "4RvYt3WssUGsR4k9i4W2ckPrtPJy6QNv7vxdx2zVjZXS",
+        "creator_test_only_seed_hex": "6b8024ce4244dde2487411c7a4b833cfdf814aa4dc918e12d6593d5d17e6b3e6",
+        "creator_test_only_seed_label": "escapehub staged-launch golden vector creator B (TEST-ONLY, publicly known, never fund)",
+        "ed25519_instruction_data_hex": "01003000ffff1000ffff70000c01ffff32f58c8a5acce6d800242f11eb8a3a527b137060b754cdbc5c77c5f329f2ca15d5c873ad75c7221dd03cda43f6fb8297b32d66afe507b64f38f0784c8266f9265bb7d446f8625d02931dcadd33ae3b2fbfb7a804e0f63c5031ef88899b75b80745736361706548756220746f6b656e206c61756e63680a546f6b656e3a203658567645514e4a6442535953474e5536383577386b62736d66463236346579647942326b66706d376875620a4e616d653a204573635c5c75303030415c75303030415c75303030395c75303030445c75303030425c75303030435c75303038355c75323032385c75323032395c5c0a53796d626f6c3a20535c75303031435c75303037465c7530303946c3a90a4d657461646174613a2068747470733a2f2f6578616d706c652e696e76616c69642f5c75303031445c75303031455c75303031465c75303030315c7530303830c3bc5c5c2e6a736f6e0a43726561746f7220666565733a20436173686261636b",
+        "fee_routing": "cashback",
+        "label": "cashback, escaped values: control characters, line breaks and backslashes in the name, symbol and URI",
+        "launch_hash_hex": "86a5ba2e91151da277e981b3f3bf04ab45af30254cbb80611c9220d9901a5bd3",
+        "message_hex": "45736361706548756220746f6b656e206c61756e63680a546f6b656e3a203658567645514e4a6442535953474e5536383577386b62736d66463236346579647942326b66706d376875620a4e616d653a204573635c5c75303030415c75303030415c75303030395c75303030445c75303030425c75303030435c75303038355c75323032385c75323032395c5c0a53796d626f6c3a20535c75303031435c75303037465c7530303946c3a90a4d657461646174613a2068747470733a2f2f6578616d706c652e696e76616c69642f5c75303031445c75303031455c75303031465c75303030315c7530303830c3bc5c5c2e6a736f6e0a43726561746f7220666565733a20436173686261636b",
+        "message_utf8": "EscapeHub token launch\nToken: 6XVvEQNJdBSYSGNU685w8kbsmfF264eydyB2kfpm7hub\nName: Esc\\\\u000A\\u000A\\u0009\\u000D\\u000B\\u000C\\u0085\\u2028\\u2029\\\\\nSymbol: S\\u001C\\u007F\\u009Fé\nMetadata: https://example.invalid/\\u001D\\u001E\\u001F\\u0001\\u0080ü\\\\.json\nCreator fees: Cashback",
+        "mint": "6XVvEQNJdBSYSGNU685w8kbsmfF264eydyB2kfpm7hub",
+        "mint_hex": "521a8e6c3ca24cdc3ed57c10860f6009cea6002c4dae78f269b81404df93a39a",
+        "name": "Esc\\u000A\n\t\r\u000b\f  \\",
+        "nonce": "876796",
+        "nonce_le_hex": "fc600d0000000000",
+        "signature_hex": "d5c873ad75c7221dd03cda43f6fb8297b32d66afe507b64f38f0784c8266f9265bb7d446f8625d02931dcadd33ae3b2fbfb7a804e0f63c5031ef88899b75b807",
+        "symbol": "S\u001cé",
+        "uri": "https://example.invalid/\u001d\u001e\u001f\u0001ü\\.json"
+      }
+    ]
+  },
+  "message_layout": "\"EscapeHub token launch\\nToken: <mint base58>\\nName: <name>\\nSymbol: <symbol>\\nMetadata: <uri>\\nCreator fees: <Cashback|Sharing>\" (UTF-8, no trailing newline); name, symbol and uri escaped: a backslash as \\\\, every control code point (U+0000-U+001F, U+007F-U+009F) and U+2028, U+2029 as \\u and four upper-case hex digits, every other code point as its UTF-8 bytes",
+  "mint_seeds_layout": "create_program_address([\"mint\", \"staged\", creator(32), launch_hash(32), u64le(nonce)(8), [255]], program_id); the nonce is the first from 0 whose address is off-curve and ends in \"hub\"",
+  "network": "devnet",
+  "program_id": "EscapeCu75SSPg24kyh7R6NvwgMUT8QEpCLY6kKHYCeD",
+  "vectors": [
+    {
+      "create_staged_and_buy": {
+        "instruction_data_hex": "c3d325934ad1ffe1faf30be8cf8189b67580f1ecc144aea80e7d30e5bd5a2bd5271b209c60e3890313000000457363617065487562205465737420436f696e060000004548544553543900000068747470733a2f2f6578616d706c652e696e76616c69642f6d657461646174612f6573636170656875622d746573742d636f696e2e6a736f6e00088507000000000000e1f505000000000100000000000000",
+        "min_tokens_out": "1",
+        "sol_amount": "100000000"
+      },
+      "creator": "HtbsovBNuRJS6VWZTtZwNjv77gyiyn4L3a2gvvxK7LPk",
+      "creator_test_only_seed_hex": "cf91bdbef8ea23b2c3dd888d7c860496314b1f98ee4e486e1bfdb14bdc758f00",
+      "creator_test_only_seed_label": "escapehub staged-launch golden vector creator A (TEST-ONLY, publicly known, never fund)",
+      "ed25519_instruction_data_hex": "01003000ffff1000ffff7000ce00fffffaf30be8cf8189b67580f1ecc144aea80e7d30e5bd5a2bd5271b209c60e3890360b91727329783425a6b8c0aaaaef98e7817f88fb1071d839650f8b8ab8b1098f7c94b1f5ca58da949f3c205855f952d7b654bd5492b8273f0bc49cb7b32ab0645736361706548756220746f6b656e206c61756e63680a546f6b656e3a204375595359547364316e4b5a79704a415a434172316431686e794563326e75324d585174314a6e70436875620a4e616d653a20457363617065487562205465737420436f696e0a53796d626f6c3a204548544553540a4d657461646174613a2068747470733a2f2f6578616d706c652e696e76616c69642f6d657461646174612f6573636170656875622d746573742d636f696e2e6a736f6e0a43726561746f7220666565733a20436173686261636b",
+      "fee_routing": "cashback",
+      "label": "cashback, typical details",
+      "launch_hash_hex": "9f35b25355b9004a9e871c213ef9354c401c7531dc3d74dc055c0cbf7a7cabd2",
+      "message_hex": "45736361706548756220746f6b656e206c61756e63680a546f6b656e3a204375595359547364316e4b5a79704a415a434172316431686e794563326e75324d585174314a6e70436875620a4e616d653a20457363617065487562205465737420436f696e0a53796d626f6c3a204548544553540a4d657461646174613a2068747470733a2f2f6578616d706c652e696e76616c69642f6d657461646174612f6573636170656875622d746573742d636f696e2e6a736f6e0a43726561746f7220666565733a20436173686261636b",
+      "message_utf8": "EscapeHub token launch\nToken: CuYSYTsd1nKZypJAZCAr1d1hnyEc2nu2MXQt1JnpChub\nName: EscapeHub Test Coin\nSymbol: EHTEST\nMetadata: https://example.invalid/metadata/escapehub-test-coin.json\nCreator fees: Cashback",
+      "mint": "CuYSYTsd1nKZypJAZCAr1d1hnyEc2nu2MXQt1JnpChub",
+      "mint_hex": "b0e64eda79eb331146ce757e1271dd8e7a2b48dc66fc2df19bf4d6eeebbd4792",
+      "name": "EscapeHub Test Coin",
+      "nonce": "492808",
+      "nonce_le_hex": "0885070000000000",
+      "signature_hex": "60b91727329783425a6b8c0aaaaef98e7817f88fb1071d839650f8b8ab8b1098f7c94b1f5ca58da949f3c205855f952d7b654bd5492b8273f0bc49cb7b32ab06",
+      "symbol": "EHTEST",
+      "uri": "https://example.invalid/metadata/escapehub-test-coin.json"
+    },
+    {
+      "create_staged_and_buy": {
+        "instruction_data_hex": "c3d325934ad1ffe132f58c8a5acce6d800242f11eb8a3a527b137060b754cdbc5c77c5f329f2ca15200000004120636f696e206e616d652074686174206973203332206279746573206c6e670a00000054454e434841525358594b00000068747470733a2f2f6578616d706c652e696e76616c69642f6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d01234300000000000000f9029500000000351cdcdf02000000",
+        "min_tokens_out": "12345678901",
+        "sol_amount": "2500000000"
+      },
+      "creator": "4RvYt3WssUGsR4k9i4W2ckPrtPJy6QNv7vxdx2zVjZXS",
+      "creator_test_only_seed_hex": "6b8024ce4244dde2487411c7a4b833cfdf814aa4dc918e12d6593d5d17e6b3e6",
+      "creator_test_only_seed_label": "escapehub staged-launch golden vector creator B (TEST-ONLY, publicly known, never fund)",
+      "ed25519_instruction_data_hex": "01003000ffff1000ffff7000f000ffff32f58c8a5acce6d800242f11eb8a3a527b137060b754cdbc5c77c5f329f2ca15d98867f16c81ccbbe4fd6d316bf3e252c1e336f10ec4c953f6909724f898f99d51f5b566c16d31d93b779d58f38b8c010d4167a98ad9854cb4aeaa00e270920a45736361706548756220746f6b656e206c61756e63680a546f6b656e3a20436b4a396e386e6e7475775a594762735a4c6556674261466159626b6776766e625439745361754b456875620a4e616d653a204120636f696e206e616d652074686174206973203332206279746573206c6e670a53796d626f6c3a2054454e434841525358590a4d657461646174613a2068747470733a2f2f6578616d706c652e696e76616c69642f6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d0a43726561746f7220666565733a2053686172696e67",
+      "fee_routing": "sharing",
+      "label": "sharing, the first-party bounds: 32-byte name, 10-byte symbol, 75-byte URI",
+      "launch_hash_hex": "e68da44f328f628861047be9cad1283a0687513186a3545913146e6799a5a7b7",
+      "message_hex": "45736361706548756220746f6b656e206c61756e63680a546f6b656e3a20436b4a396e386e6e7475775a594762735a4c6556674261466159626b6776766e625439745361754b456875620a4e616d653a204120636f696e206e616d652074686174206973203332206279746573206c6e670a53796d626f6c3a2054454e434841525358590a4d657461646174613a2068747470733a2f2f6578616d706c652e696e76616c69642f6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d0a43726561746f7220666565733a2053686172696e67",
+      "message_utf8": "EscapeHub token launch\nToken: CkJ9n8nntuwZYGbsZLeVgBaFaYbkgvvnbT9tSauKEhub\nName: A coin name that is 32 bytes lng\nSymbol: TENCHARSXY\nMetadata: https://example.invalid/mmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmm\nCreator fees: Sharing",
+      "mint": "CkJ9n8nntuwZYGbsZLeVgBaFaYbkgvvnbT9tSauKEhub",
+      "mint_hex": "ae87ec8fea91bd4c40b6a3f0689439aa2a1ab70d646ef7059c80d01a0bdafcf2",
+      "name": "A coin name that is 32 bytes lng",
+      "nonce": "17187",
+      "nonce_le_hex": "2343000000000000",
+      "signature_hex": "d98867f16c81ccbbe4fd6d316bf3e252c1e336f10ec4c953f6909724f898f99d51f5b566c16d31d93b779d58f38b8c010d4167a98ad9854cb4aeaa00e270920a",
+      "symbol": "TENCHARSXY",
+      "uri": "https://example.invalid/mmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmm"
+    },
+    {
+      "create_staged_and_buy": {
+        "instruction_data_hex": "c3d325934ad1ffe1faf30be8cf8189b67580f1ecc144aea80e7d30e5bd5a2bd5271b209c60e389031a000000c39c6ec3af63c3b864c3a920c2ab636f696ec2bb20227122205c04000000e282ac241d000000697066733a2f2f6261666b7265696578616d706c652fc3bc2e6a736f6e01eed101000000000001000000000000000000000000000000",
+        "min_tokens_out": "0",
+        "sol_amount": "1"
+      },
+      "creator": "HtbsovBNuRJS6VWZTtZwNjv77gyiyn4L3a2gvvxK7LPk",
+      "creator_test_only_seed_hex": "cf91bdbef8ea23b2c3dd888d7c860496314b1f98ee4e486e1bfdb14bdc758f00",
+      "creator_test_only_seed_label": "escapehub staged-launch golden vector creator A (TEST-ONLY, publicly known, never fund)",
+      "ed25519_instruction_data_hex": "01003000ffff1000ffff7000b700fffffaf30be8cf8189b67580f1ecc144aea80e7d30e5bd5a2bd5271b209c60e3890390b6c19ef53fbe3ca0ccf63809fb74da40d20c31586bad513833209eec352a540e96c193f7509b58da9a1847efa6a7ddf8b45bcbea51d6095ec8e145eccc470c45736361706548756220746f6b656e206c61756e63680a546f6b656e3a20484562784b4676657a6851417038546b35584e7a705a6a7461516a504854456a6732424a7071345a4d6875620a4e616d653a20c39c6ec3af63c3b864c3a920c2ab636f696ec2bb20227122205c5c0a53796d626f6c3a20e282ac240a4d657461646174613a20697066733a2f2f6261666b7265696578616d706c652fc3bc2e6a736f6e0a43726561746f7220666565733a2053686172696e67",
+      "fee_routing": "sharing",
+      "label": "sharing, multi-byte UTF-8 and characters JSON escapes",
+      "launch_hash_hex": "20c36a687edbf504813733f986f6559ce6ee766d33e60b44a205c106a4b8cf26",
+      "message_hex": "45736361706548756220746f6b656e206c61756e63680a546f6b656e3a20484562784b4676657a6851417038546b35584e7a705a6a7461516a504854456a6732424a7071345a4d6875620a4e616d653a20c39c6ec3af63c3b864c3a920c2ab636f696ec2bb20227122205c5c0a53796d626f6c3a20e282ac240a4d657461646174613a20697066733a2f2f6261666b7265696578616d706c652fc3bc2e6a736f6e0a43726561746f7220666565733a2053686172696e67",
+      "message_utf8": "EscapeHub token launch\nToken: HEbxKFvezhQAp8Tk5XNzpZjtaQjPHTEjg2BJpq4ZMhub\nName: Ünïcødé «coin» \"q\" \\\\\nSymbol: €$\nMetadata: ipfs://bafkreiexample/ü.json\nCreator fees: Sharing",
+      "mint": "HEbxKFvezhQAp8Tk5XNzpZjtaQjPHTEjg2BJpq4ZMhub",
+      "mint_hex": "f13710494097d3206b44461318e0609c6f76f82d18e4606836136874d55dd20a",
+      "name": "Ünïcødé «coin» \"q\" \\",
+      "nonce": "119278",
+      "nonce_le_hex": "eed1010000000000",
+      "signature_hex": "90b6c19ef53fbe3ca0ccf63809fb74da40d20c31586bad513833209eec352a540e96c193f7509b58da9a1847efa6a7ddf8b45bcbea51d6095ec8e145eccc470c",
+      "symbol": "€$",
+      "uri": "ipfs://bafkreiexample/ü.json"
+    },
+    {
+      "create_staged_and_buy": {
+        "instruction_data_hex": "c3d325934ad1ffe132f58c8a5acce6d800242f11eb8a3a527b137060b754cdbc5c77c5f329f2ca15170000004573635c75303030410a090d0b0cc285e280a8e280a95c07000000531c7fc29fc3a92600000068747470733a2f2f6578616d706c652e696e76616c69642f1d1e1f01c280c3bc5c2e6a736f6e00ef4f02000000000080f0fa0200000000e803000000000000",
+        "min_tokens_out": "1000",
+        "sol_amount": "50000000"
+      },
+      "creator": "4RvYt3WssUGsR4k9i4W2ckPrtPJy6QNv7vxdx2zVjZXS",
+      "creator_test_only_seed_hex": "6b8024ce4244dde2487411c7a4b833cfdf814aa4dc918e12d6593d5d17e6b3e6",
+      "creator_test_only_seed_label": "escapehub staged-launch golden vector creator B (TEST-ONLY, publicly known, never fund)",
+      "ed25519_instruction_data_hex": "01003000ffff1000ffff70000c01ffff32f58c8a5acce6d800242f11eb8a3a527b137060b754cdbc5c77c5f329f2ca150b86f501117bfdc941b16a3f9807c3c5230060f465150b84c8cca69c8202717d38e30d197418b462c179c56aa687bb3add9f443094d2af45d45dd245170bc80645736361706548756220746f6b656e206c61756e63680a546f6b656e3a2035326d45434e513134516752417453415838514c797a686f457834386964535437624b6a54376d4c616875620a4e616d653a204573635c5c75303030415c75303030415c75303030395c75303030445c75303030425c75303030435c75303038355c75323032385c75323032395c5c0a53796d626f6c3a20535c75303031435c75303037465c7530303946c3a90a4d657461646174613a2068747470733a2f2f6578616d706c652e696e76616c69642f5c75303031445c75303031455c75303031465c75303030315c7530303830c3bc5c5c2e6a736f6e0a43726561746f7220666565733a20436173686261636b",
+      "fee_routing": "cashback",
+      "label": "cashback, escaped values: control characters, line breaks and backslashes in the name, symbol and URI",
+      "launch_hash_hex": "f0baa3c30a4944ed73e7054be31ca8a3d0bb474212d80a926d830bd894a12fb8",
+      "message_hex": "45736361706548756220746f6b656e206c61756e63680a546f6b656e3a2035326d45434e513134516752417453415838514c797a686f457834386964535437624b6a54376d4c616875620a4e616d653a204573635c5c75303030415c75303030415c75303030395c75303030445c75303030425c75303030435c75303038355c75323032385c75323032395c5c0a53796d626f6c3a20535c75303031435c75303037465c7530303946c3a90a4d657461646174613a2068747470733a2f2f6578616d706c652e696e76616c69642f5c75303031445c75303031455c75303031465c75303030315c7530303830c3bc5c5c2e6a736f6e0a43726561746f7220666565733a20436173686261636b",
+      "message_utf8": "EscapeHub token launch\nToken: 52mECNQ14QgRAtSAX8QLyzhoEx48idST7bKjT7mLahub\nName: Esc\\\\u000A\\u000A\\u0009\\u000D\\u000B\\u000C\\u0085\\u2028\\u2029\\\\\nSymbol: S\\u001C\\u007F\\u009Fé\nMetadata: https://example.invalid/\\u001D\\u001E\\u001F\\u0001\\u0080ü\\\\.json\nCreator fees: Cashback",
+      "mint": "52mECNQ14QgRAtSAX8QLyzhoEx48idST7bKjT7mLahub",
+      "mint_hex": "3be25633cdc3ec89f51fe2ede7df4b8f732c9b1243e92861ddb082b2534714e2",
+      "name": "Esc\\u000A\n\t\r\u000b\f  \\",
+      "nonce": "151535",
+      "nonce_le_hex": "ef4f020000000000",
+      "signature_hex": "0b86f501117bfdc941b16a3f9807c3c5230060f465150b84c8cca69c8202717d38e30d197418b462c179c56aa687bb3add9f443094d2af45d45dd245170bc806",
+      "symbol": "S\u001cé",
+      "uri": "https://example.invalid/\u001d\u001e\u001f\u0001ü\\.json"
+    }
+  ]
+}
