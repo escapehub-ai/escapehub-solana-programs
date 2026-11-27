@@ -100,7 +100,7 @@ pub enum EscapeCurveError {
     InvalidCreator,
     #[msg("Token mint is not the staged mint of this creator, these launch details and this nonce")]
     InvalidStagedMint,
-    #[msg("The transaction's last instruction is not an Ed25519 creator-signature instruction")]
+    #[msg("No Ed25519 creator-signature instruction follows this instruction in the transaction")]
     CreatorSignatureMissing,
     #[msg("The creator-signature instruction is not in the canonical single-signature layout")]
     CreatorSignatureMalformed,

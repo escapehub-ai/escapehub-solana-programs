@@ -36,7 +36,14 @@
 //!
 //! ## How the program checks it
 //!
-//! The transaction's LAST top-level instruction must be the Ed25519 program's
+//! The creator signature is the transaction's LAST Ed25519 instruction after
+//! the executing top-level instruction (`last_ed25519_after_current`): of the
+//! top-level instructions that follow the one executing this check, the last
+//! one whose program is the Ed25519 program. Other instructions may stand
+//! anywhere around it — a wallet's own checks before and after (Lighthouse
+//! assertions), an instruction between the purchase and the signature, one
+//! after the signature — but no other Ed25519 instruction may follow it: the
+//! last one is the one checked. That instruction must be the Ed25519 program's
 //! signature-verification instruction in exactly one canonical layout
 //! ([`check_creator_signature_instruction`]): one signature whose public key,
 //! signature and message all live in that instruction's own data
@@ -46,15 +53,23 @@
 //! not re-check the signature: the precompile instruction runs later in the
 //! same transaction and a failed verification fails the whole transaction.
 //!
-//! The precompile instruction is read through the instructions sysvar, which
-//! always describes the transaction's top-level instructions, so a program
-//! that reaches `create_staged_and_buy` by CPI (a program or multisig wallet
-//! as first buyer) is checked the same way.
+//! Every transaction whose last instruction is the creator signature — the
+//! shape EscapeHub builds — is accepted as before: the executing instruction
+//! is never an Ed25519 instruction (a precompile invokes no program), so that
+//! last instruction is the first one the backwards scan meets.
 //!
-//! Heap: the only allocation is the copy of the precompile instruction the
-//! sysvar read makes (`load_instruction_at_checked`); the message is compared
-//! in place against the launch details — escaped while they are compared —
-//! and the mint's base58 text, which is encoded into a stack buffer.
+//! The precompile instruction is read through the instructions sysvar, which
+//! always describes the transaction's top-level instructions; the executing
+//! index it records is the top-level one. So a program that reaches
+//! `create_staged_and_buy` by CPI (a program or multisig wallet as first
+//! buyer) is checked the same way, and the creator signature must follow that
+//! program's own top-level instruction.
+//!
+//! Heap: the scan reads the sysvar in place and allocates nothing; the only
+//! allocation is the copy of the precompile instruction the sysvar read makes
+//! (`load_instruction_at_checked`); the message is compared in place against
+//! the launch details — escaped while they are compared — and the mint's
+//! base58 text, which is encoded into a stack buffer.
 
 use anchor_lang::prelude::*;
 use solana_sha256_hasher::hashv;
@@ -383,11 +398,58 @@ pub fn check_creator_signature_instruction(
     Ok(())
 }
 
-/// Verify that the transaction's LAST top-level instruction is the creator
+/// The little-endian `u16` at `at` of the instructions sysvar's data, or
+/// `None` past its end.
+fn u16_at(data: &[u8], at: usize) -> Option<u16> {
+    let bytes = data.get(at..at.checked_add(2)?)?;
+    Some(u16::from_le_bytes([bytes[0], bytes[1]]))
+}
+
+/// The program id of top-level instruction `index`, read in place from the
+/// instructions sysvar's data — `None` when any read falls outside it. The
+/// sysvar's layout (`solana_instructions_sysvar::construct_instructions_data`):
+///
+/// ```text
+/// [0..2]              u16 instruction count n
+/// [2 + 2i .. 4 + 2i]  u16 offset of instruction i, for i < n
+/// at that offset:     u16 account count k, k × (meta byte, pubkey) = 33 bytes
+///                     each, the program id (32), u16 data length, the data
+/// [len - 2 .. len]    u16 index of the executing top-level instruction
+/// ```
+///
+/// The caller keeps `index` below the instruction count.
+fn program_id_at(data: &[u8], index: usize) -> Option<&[u8]> {
+    let start = usize::from(u16_at(data, 2usize.checked_add(index.checked_mul(2)?)?)?);
+    let account_count = usize::from(u16_at(data, start)?);
+    let at = start.checked_add(2)?.checked_add(account_count.checked_mul(33)?)?;
+    data.get(at..at.checked_add(32)?)
+}
+
+/// The index of the transaction's last Ed25519 instruction after the
+/// executing top-level instruction: the instructions after it are scanned
+/// from the last one backwards and the scan stops at the first Ed25519
+/// instruction. `None` when there is none, or when any read falls outside the
+/// data. Reads in place; allocates nothing.
+fn last_ed25519_after_current(data: &[u8]) -> Option<usize> {
+    if data.len() < 4 {
+        return None;
+    }
+    let count = usize::from(u16_at(data, 0)?);
+    let current = usize::from(u16_at(data, data.len() - 2)?);
+    for index in (current.checked_add(1)?..count).rev() {
+        if program_id_at(data, index)? == solana_sdk_ids::ed25519_program::ID.as_ref() {
+            return Some(index);
+        }
+    }
+    None
+}
+
+/// Verify that the transaction's last Ed25519 instruction after the executing
+/// top-level instruction (`last_ed25519_after_current`) is the creator
 /// signature of `launch` ([`check_creator_signature_instruction`]), read from
 /// the instructions sysvar (`load_instruction_at_checked` refuses any other
-/// account). The instruction executing this check is never the last one when
-/// a signature follows it; when it is, the check fails as a missing signature.
+/// account). No such instruction, or a sysvar read that falls outside its
+/// data, fails as a missing signature.
 #[inline(never)]
 pub fn verify_creator_signature(instructions_sysvar: &AccountInfo, launch: &StagedLaunch) -> Result<()> {
     require_keys_eq!(
@@ -395,15 +457,12 @@ pub fn verify_creator_signature(instructions_sysvar: &AccountInfo, launch: &Stag
         solana_instructions_sysvar::ID,
         EscapeCurveError::CreatorSignatureMissing
     );
-    let instruction_count = {
+    let index = {
         let data = instructions_sysvar.try_borrow_data()?;
-        require!(data.len() >= 2, EscapeCurveError::CreatorSignatureMissing);
-        u16::from_le_bytes([data[0], data[1]]) as usize
-    };
-    let last = instruction_count
-        .checked_sub(1)
-        .ok_or(EscapeCurveError::CreatorSignatureMissing)?;
-    let signature = solana_instructions_sysvar::load_instruction_at_checked(last, instructions_sysvar)
+        last_ed25519_after_current(&data)
+    }
+    .ok_or(EscapeCurveError::CreatorSignatureMissing)?;
+    let signature = solana_instructions_sysvar::load_instruction_at_checked(index, instructions_sysvar)
         .map_err(|_| EscapeCurveError::CreatorSignatureMissing)?;
     check_creator_signature_instruction(
         &signature.program_id,
@@ -845,38 +904,120 @@ mod tests {
         data
     }
 
-    fn verify_with(instructions: &[Instruction], current: u16, sysvar_key: &Pubkey, l: &StagedLaunch) -> Result<()> {
-        let mut data = sysvar_data(instructions, current);
+    fn verify_data(mut data: Vec<u8>, sysvar_key: &Pubkey, l: &StagedLaunch) -> Result<()> {
         let mut lamports = 1u64;
         let owner = solana_sdk_ids::sysvar::ID;
         let info = AccountInfo::new(sysvar_key, false, false, &mut lamports, &mut data, &owner, false, 0);
         verify_creator_signature(&info, l)
     }
 
+    fn verify_with(instructions: &[Instruction], current: u16, sysvar_key: &Pubkey, l: &StagedLaunch) -> Result<()> {
+        verify_data(sysvar_data(instructions, current), sysvar_key, l)
+    }
+
+    /// The instructions of a first purchase and its neighbours, for one launch.
+    struct Shapes {
+        /// `create_staged_and_buy` (only its program and position matter here).
+        staged: Instruction,
+        /// The creator's canonical signature.
+        signature: Instruction,
+        /// A program wallet's top-level instruction that reaches the purchase by CPI.
+        cpi: Instruction,
+        /// An instruction of another program with no accounts (a memo).
+        memo: Instruction,
+        /// The signature's exact bytes under another program.
+        signature_under_memo: Instruction,
+        /// A Lighthouse-shaped wallet check: another program, one writable
+        /// account, a lamports assertion (`[6, 4, 1, 0, u64 0, 0]`).
+        wallet_check: Instruction,
+        /// A valid Ed25519 instruction of another key over another message.
+        other_ed25519: Instruction,
+    }
+
+    fn shapes(creator: &Pubkey, l: &StagedLaunch) -> Shapes {
+        let mut check = vec![6, 4, 1, 0];
+        check.extend_from_slice(&0u64.to_le_bytes());
+        check.push(0);
+        let lighthouse = Pubkey::new_unique();
+        let memo = Pubkey::new_unique();
+        Shapes {
+            staged: Instruction {
+                program_id: crate::ID,
+                accounts: vec![AccountMeta::new(Pubkey::new_unique(), true), AccountMeta::new(Pubkey::new_unique(), false)],
+                data: vec![1, 2, 3],
+            },
+            signature: Instruction { program_id: ED25519, accounts: vec![], data: canonical_data(creator, &l.message()) },
+            cpi: Instruction {
+                program_id: Pubkey::new_unique(),
+                accounts: vec![AccountMeta::new_readonly(crate::ID, false), AccountMeta::new(Pubkey::new_unique(), false)],
+                data: vec![9; 40],
+            },
+            memo: Instruction { program_id: memo, accounts: vec![], data: b"memo".to_vec() },
+            signature_under_memo: Instruction { program_id: memo, accounts: vec![], data: canonical_data(creator, &l.message()) },
+            wallet_check: Instruction {
+                program_id: lighthouse,
+                accounts: vec![AccountMeta::new(Pubkey::new_unique(), false)],
+                data: check,
+            },
+            other_ed25519: Instruction {
+                program_id: ED25519,
+                accounts: vec![],
+                data: canonical_data(&Pubkey::new_unique(), b"another message"),
+            },
+        }
+    }
+
+    /// A wallet's checks around our two instructions, as Phantom adds them:
+    /// 13 before, our instructions unchanged and adjacent, 2 after.
+    fn phantom_shape(s: &Shapes) -> (Vec<Instruction>, u16) {
+        let mut ixs = vec![s.wallet_check.clone(); 13];
+        ixs.push(s.staged.clone());
+        ixs.push(s.signature.clone());
+        ixs.extend([s.wallet_check.clone(), s.wallet_check.clone()]);
+        (ixs, 13)
+    }
+
     #[test]
-    fn the_signature_is_read_from_the_last_top_level_instruction() {
+    fn the_signature_is_the_last_ed25519_instruction_after_the_executing_one() {
         let creator = Pubkey::new_unique();
         let mint = Pubkey::new_unique();
         let l = launch(&creator, &mint);
-        let staged = Instruction {
-            program_id: crate::ID,
-            accounts: vec![AccountMeta::new(Pubkey::new_unique(), true)],
-            data: vec![1, 2, 3],
-        };
-        let signature = Instruction { program_id: ED25519, accounts: vec![], data: canonical_data(&creator, &l.message()) };
-        let other = Instruction { program_id: Pubkey::new_unique(), accounts: vec![], data: vec![] };
+        let s = shapes(&creator, &l);
         let sysvar = solana_instructions_sysvar::ID;
 
-        // [staged, signature] — and a program wallet calling in at index 0.
-        verify_with(&[staged.clone(), signature.clone()], 0, &sysvar, &l).unwrap();
-        verify_with(&[other.clone(), staged.clone(), signature.clone()], 1, &sysvar, &l).unwrap();
+        let (phantom, phantom_current) = phantom_shape(&s);
+        let accepted: Vec<(&str, Vec<Instruction>, u16)> = vec![
+            ("[staged, signature] (the shape EscapeHub builds)", vec![s.staged.clone(), s.signature.clone()], 0),
+            ("[other, staged, signature]", vec![s.memo.clone(), s.staged.clone(), s.signature.clone()], 1),
+            ("13 wallet checks, staged, signature, 2 wallet checks", phantom, phantom_current),
+            ("[staged, wallet check, signature]", vec![s.staged.clone(), s.wallet_check.clone(), s.signature.clone()], 0),
+            ("[staged, signature, memo]", vec![s.staged.clone(), s.signature.clone(), s.memo.clone()], 0),
+            ("[cpi caller, signature, memo]", vec![s.cpi.clone(), s.signature.clone(), s.memo.clone()], 0),
+            ("[other Ed25519, staged, signature]", vec![s.other_ed25519.clone(), s.staged.clone(), s.signature.clone()], 1),
+            ("[staged, other Ed25519, signature]", vec![s.staged.clone(), s.other_ed25519.clone(), s.signature.clone()], 0),
+        ];
+        for (case, ixs, current) in accepted {
+            verify_with(&ixs, current, &sysvar, &l).unwrap_or_else(|e| panic!("{case}: {e:?}"));
+        }
 
-        // No signature, the signature first, or anything after it.
-        for (case, ixs, current) in [
-            ("no signature", vec![staged.clone()], 0u16),
-            ("signature first", vec![signature.clone(), staged.clone()], 1),
-            ("an instruction after the signature", vec![staged.clone(), signature.clone(), other.clone()], 0),
-        ] {
+        let missing: Vec<(&str, Vec<Instruction>, u16)> = vec![
+            ("[staged] — no signature", vec![s.staged.clone()], 0),
+            ("[signature, staged] — the signature before the executing instruction", vec![s.signature.clone(), s.staged.clone()], 1),
+            (
+                "[staged, the signature's bytes under another program]",
+                vec![s.staged.clone(), s.signature_under_memo.clone()],
+                0,
+            ),
+            (
+                "[staged, signature under another program, wallet checks]",
+                vec![s.staged.clone(), s.signature_under_memo.clone(), s.wallet_check.clone(), s.wallet_check.clone()],
+                0,
+            ),
+            ("the executing index is the last (c = n - 1)", vec![s.staged.clone(), s.signature.clone()], 1),
+            ("the executing index past the end", vec![s.staged.clone(), s.signature.clone()], 2),
+            ("the executing index u16::MAX", vec![s.staged.clone(), s.signature.clone()], u16::MAX),
+        ];
+        for (case, ixs, current) in missing {
             assert_eq!(
                 verify_with(&ixs, current, &sysvar, &l).unwrap_err(),
                 EscapeCurveError::CreatorSignatureMissing.into(),
@@ -886,8 +1027,180 @@ mod tests {
 
         // Any account other than the instructions sysvar.
         assert_eq!(
-            verify_with(&[staged, signature], 0, &Pubkey::new_unique(), &l).unwrap_err(),
+            verify_with(&[s.staged.clone(), s.signature.clone()], 0, &Pubkey::new_unique(), &l).unwrap_err(),
             EscapeCurveError::CreatorSignatureMissing.into()
         );
+    }
+
+    #[test]
+    fn a_later_ed25519_instruction_is_the_one_checked() {
+        let creator = Pubkey::new_unique();
+        let mint = Pubkey::new_unique();
+        let l = launch(&creator, &mint);
+        let s = shapes(&creator, &l);
+        let sysvar = solana_instructions_sysvar::ID;
+        let mut trailing = canonical_data(&creator, &l.message());
+        trailing.push(0);
+        let other_mint = Pubkey::new_unique();
+        for (case, later, error) in [
+            ("a non-canonical layout", trailing, EscapeCurveError::CreatorSignatureMalformed),
+            ("another key", canonical_data(&Pubkey::new_unique(), &l.message()), EscapeCurveError::CreatorSignatureWrongSigner),
+            (
+                "the creator over another launch",
+                canonical_data(&creator, &launch(&creator, &other_mint).message()),
+                EscapeCurveError::CreatorSignatureMismatch,
+            ),
+        ] {
+            let later = Instruction { program_id: ED25519, accounts: vec![], data: later };
+            for (shape, ixs, current) in [
+                ("[staged, signature, later]", vec![s.staged.clone(), s.signature.clone(), later.clone()], 0u16),
+                (
+                    "[staged, signature, wallet check, later, wallet check]",
+                    vec![s.staged.clone(), s.signature.clone(), s.wallet_check.clone(), later.clone(), s.wallet_check.clone()],
+                    0,
+                ),
+            ] {
+                assert_eq!(verify_with(&ixs, current, &sysvar, &l).unwrap_err(), error.into(), "{case}: {shape}");
+            }
+        }
+    }
+
+    #[test]
+    fn a_truncated_or_out_of_bounds_sysvar_is_a_missing_signature() {
+        let creator = Pubkey::new_unique();
+        let mint = Pubkey::new_unique();
+        let l = launch(&creator, &mint);
+        let s = shapes(&creator, &l);
+        let sysvar = solana_instructions_sysvar::ID;
+        let (phantom, current) = phantom_shape(&s);
+        let offset_of = |data: &[u8], i: usize| usize::from(u16::from_le_bytes([data[2 + 2 * i], data[3 + 2 * i]]));
+        for (good, signature_index) in
+            [(sysvar_data(&[s.staged.clone(), s.signature.clone()], 0), 1), (sysvar_data(&phantom, current), 14)]
+        {
+            verify_data(good.clone(), &sysvar, &l).unwrap();
+            let count = usize::from(u16::from_le_bytes([good[0], good[1]]));
+            // Where the signature instruction's bytes end: the next
+            // instruction's offset, or the executing index after the last.
+            let signature_end =
+                if signature_index + 1 < count { offset_of(&good, signature_index + 1) } else { good.len() - 2 };
+            // Every truncation that cuts into what the check reads is a
+            // missing signature; no truncation panics.
+            for len in 0..good.len() {
+                let result = verify_data(good[..len].to_vec(), &sysvar, &l);
+                if len < signature_end {
+                    assert_eq!(
+                        result.unwrap_err(),
+                        EscapeCurveError::CreatorSignatureMissing.into(),
+                        "truncated to {len} of {} bytes",
+                        good.len()
+                    );
+                }
+            }
+            let last_offset = 2 + 2 * (count - 1);
+            let mut corrupt: Vec<(&str, Vec<u8>)> = Vec::new();
+            // The last instruction's offset past the end, or onto its own entry.
+            for (label, offset) in [("past the end", u16::MAX), ("at the end", good.len() as u16 - 2)] {
+                let mut d = good.clone();
+                d[last_offset..last_offset + 2].copy_from_slice(&offset.to_le_bytes());
+                corrupt.push((label, d));
+            }
+            // An instruction count whose offset table runs past the data.
+            let mut d = good.clone();
+            d[0..2].copy_from_slice(&u16::MAX.to_le_bytes());
+            corrupt.push(("count u16::MAX", d));
+            // The last instruction's account count reaching past the data.
+            let mut d = good.clone();
+            let start = usize::from(u16::from_le_bytes([good[last_offset], good[last_offset + 1]]));
+            d[start..start + 2].copy_from_slice(&u16::MAX.to_le_bytes());
+            corrupt.push(("account count u16::MAX", d));
+            for (label, d) in corrupt {
+                assert_eq!(
+                    verify_data(d, &sysvar, &l).unwrap_err(),
+                    EscapeCurveError::CreatorSignatureMissing.into(),
+                    "{label}"
+                );
+            }
+        }
+    }
+
+    /// splitmix64: a deterministic generator for the property test.
+    struct Rng(u64);
+    impl Rng {
+        fn next(&mut self) -> u64 {
+            self.0 = self.0.wrapping_add(0x9E37_79B9_7F4A_7C15);
+            let mut z = self.0;
+            z = (z ^ (z >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
+            z = (z ^ (z >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
+            z ^ (z >> 31)
+        }
+        fn below(&mut self, n: u64) -> u64 {
+            self.next() % n
+        }
+        fn pubkey(&mut self) -> Pubkey {
+            let mut bytes = [0u8; 32];
+            for chunk in bytes.chunks_mut(8) {
+                chunk.copy_from_slice(&self.next().to_le_bytes());
+            }
+            Pubkey::new_from_array(bytes)
+        }
+    }
+
+    /// The reference reading of the same rule through the runtime's own
+    /// deserializer (`load_instruction_at_checked`).
+    fn reference_last_ed25519_after_current(data: &[u8]) -> Option<usize> {
+        let mut copy = data.to_vec();
+        let mut lamports = 1u64;
+        let key = solana_instructions_sysvar::ID;
+        let owner = solana_sdk_ids::sysvar::ID;
+        let info = AccountInfo::new(&key, false, false, &mut lamports, &mut copy, &owner, false, 0);
+        let count = usize::from(u16::from_le_bytes([data[0], data[1]]));
+        let current = usize::from(solana_instructions_sysvar::load_current_index_checked(&info).unwrap());
+        (current + 1..count).rev().find(|&i| {
+            solana_instructions_sysvar::load_instruction_at_checked(i, &info).unwrap().program_id == ED25519
+        })
+    }
+
+    #[test]
+    fn the_in_place_reading_is_the_runtimes_on_random_sysvars() {
+        let mut rng = Rng(0x5EED_5EED);
+        for round in 0..2_000 {
+            let count = rng.below(24) as usize;
+            let instructions: Vec<Instruction> = (0..count)
+                .map(|_| Instruction {
+                    program_id: if rng.below(3) == 0 { ED25519 } else { rng.pubkey() },
+                    accounts: (0..rng.below(40))
+                        .map(|_| AccountMeta { pubkey: rng.pubkey(), is_signer: rng.below(2) == 0, is_writable: rng.below(2) == 0 })
+                        .collect(),
+                    data: (0..rng.below(300)).map(|_| rng.next() as u8).collect(),
+                })
+                .collect();
+            let current = rng.below(count as u64 + 2) as u16;
+            let data = sysvar_data(&instructions, current);
+            let key = solana_instructions_sysvar::ID;
+            let owner = solana_sdk_ids::sysvar::ID;
+            let mut copy = data.clone();
+            let mut lamports = 1u64;
+            let info = AccountInfo::new(&key, false, false, &mut lamports, &mut copy, &owner, false, 0);
+            for (i, ix) in instructions.iter().enumerate() {
+                let loaded = solana_instructions_sysvar::load_instruction_at_checked(i, &info).unwrap();
+                assert_eq!(loaded.program_id, ix.program_id, "round {round}: instruction {i}");
+                assert_eq!(program_id_at(&data, i), Some(ix.program_id.as_ref()), "round {round}: instruction {i}");
+            }
+            assert_eq!(
+                last_ed25519_after_current(&data),
+                reference_last_ed25519_after_current(&data),
+                "round {round}: {count} instructions, current {current}"
+            );
+            // A truncated copy never panics, and whatever index it names is
+            // an Ed25519 instruction after the executing one of the full data.
+            let cut = rng.below(data.len() as u64) as usize;
+            if let Some(i) = last_ed25519_after_current(&data[..cut]) {
+                let current_of_cut = usize::from(u16::from_le_bytes([data[cut - 2], data[cut - 1]]));
+                assert!(
+                    i > current_of_cut && instructions[i].program_id == ED25519,
+                    "round {round}: cut {cut} named {i}"
+                );
+            }
+        }
     }
 }

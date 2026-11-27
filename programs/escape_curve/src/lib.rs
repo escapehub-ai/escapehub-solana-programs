@@ -73,8 +73,9 @@ pub mod escape_curve {
     }
 
     /// Create a staged launch's coin and make its first purchase, in one
-    /// instruction. The creator signed the launch off-chain; the
-    /// transaction's last instruction is that Ed25519 signature. The signer
+    /// instruction. The creator signed the launch off-chain; that
+    /// Ed25519 signature is the transaction's last Ed25519 instruction after
+    /// this one's top-level instruction. The signer
     /// (`payer`) is the first buyer: it pays every account the coin needs and
     /// the purchase, and receives the tokens; the creator signs nothing on
     /// chain and pays nothing. The coin is public (no whitelist) and is

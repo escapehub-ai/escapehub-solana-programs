@@ -263,7 +263,8 @@ pub struct CreateStagedAndBuy<'info> {
     pub fee_event_authority: UncheckedAccount<'info>,
 
     /// The instructions sysvar — the creator signature is the transaction's
-    /// last top-level instruction (`staged_launch`).
+    /// last Ed25519 instruction after this one's top-level instruction
+    /// (`staged_launch`).
     /// CHECK: address-pinned to the instructions sysvar; read in
     /// `verify_creator_signature`.
     #[account(address = solana_instructions_sysvar::ID)]

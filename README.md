@@ -41,7 +41,7 @@ solana-verify get-program-hash -u mainnet-beta <program id>
 
 | Program      | Executable hash |
 |--------------|-----------------|
-| Escape Curve | `98eeb36efa173e235d05cdd8b87903bace4a95e222eb1737116550a6aab298aa` |
+| Escape Curve | `fb518e568a0ac36c122a9f9bbd54748e1942354acd6793b74f9a9a3064ae85d7` |
 | Escape Fee   | `159ca0f3aca96de4d43e54b356b30497c0e448c0db51473d2f9245d1416dbc3e` |
 | EscapeSwap   | `388336890ae6349a26dfd8c9e450385893d36f08cdb3c69dd0d9a241f16afd59` |
 
