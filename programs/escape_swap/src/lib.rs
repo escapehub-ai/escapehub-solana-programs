@@ -116,8 +116,13 @@ pub mod escape_swap {
     /// `minimum_amount_out` of the output token. Refused with
     /// `GloballyPaused` while EscapeHub's Solana deployment is globally
     /// stopped.
-    pub fn swap_base_input(
-        ctx: Context<Swap>,
+    ///
+    /// An optional pair of remaining accounts may follow the fixed accounts:
+    /// the swap's named trader, a writable signer of the route instruction,
+    /// then the instructions sysvar. The token accounts that trade with the
+    /// pool stay the `payer`'s (see [`instructions::creator_fee_bridge`]).
+    pub fn swap_base_input<'info>(
+        ctx: Context<'_, '_, 'info, 'info, Swap<'info>>,
         amount_in: u64,
         minimum_amount_out: u64,
     ) -> Result<()> {
@@ -127,8 +132,12 @@ pub mod escape_swap {
     /// Exact-output swap: exactly `amount_out` of the output token for at
     /// most `max_amount_in` of the input token. Refused with
     /// `GloballyPaused` while EscapeHub's Solana deployment is globally
-    /// stopped.
-    pub fn swap_base_output(ctx: Context<Swap>, max_amount_in: u64, amount_out: u64) -> Result<()> {
+    /// stopped. Takes the same optional trailing trader as `swap_base_input`.
+    pub fn swap_base_output<'info>(
+        ctx: Context<'_, '_, 'info, 'info, Swap<'info>>,
+        max_amount_in: u64,
+        amount_out: u64,
+    ) -> Result<()> {
         instructions::swap_base_output(ctx, max_amount_in, amount_out)
     }
 

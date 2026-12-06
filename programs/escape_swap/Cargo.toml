@@ -44,6 +44,12 @@ escape-fee = { path = "../escape_fee", features = ["cpi"] }
 
 uint = "0.10.0"
 bytemuck = { version = "1.4.0", features = ["derive", "min_const_generics"] }
+# The swap's named trader (creator_fee_bridge.rs `resolve_trader`): the
+# instructions-sysvar read of the executing top-level instruction, which must
+# list the trader as a signer of the transaction.
+solana-instructions-sysvar = "2.2.2"
 
 [dev-dependencies]
 proptest = "1.0"
+# Unit tests: the runtime's instructions-sysvar serializer (BorrowedInstruction).
+solana-instruction = "2.3.3"

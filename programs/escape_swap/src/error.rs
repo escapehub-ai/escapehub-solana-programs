@@ -128,4 +128,12 @@ pub enum ErrorCode {
     // ---- Stored accounts ----
     #[msg("Account data is not the exact size of its account type")]
     AccountSizeMismatch,
+
+    // ---- The swap's named trader ----
+    #[msg("The trader named after the swap's accounts must be a writable signer of the transaction")]
+    TraderMustBeWritableSigner,
+    #[msg("A named trader must be followed by the instructions sysvar")]
+    TraderNeedsInstructionsSysvar,
+    #[msg("The named trader must sign the transaction itself: the executing top-level instruction must list it as a signer")]
+    TraderMustSignTheTransaction,
 }

@@ -776,6 +776,8 @@ dependencies = [
  "bytemuck",
  "escape-fee",
  "proptest",
+ "solana-instruction",
+ "solana-instructions-sysvar",
  "solana-security-txt",
  "uint",
 ]

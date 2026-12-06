@@ -21,3 +21,7 @@ pub use update_fee_tiers::*;
 // handlers — NOT glob-exported (mirrors escape_curve's mod.rs, and keeps the CPI
 // helper out of `instructions::*`).
 pub mod fee_routing;
+
+// The creator-fee bridge both swap handlers run, the swap's trader and the two
+// accepted transient forms. Referenced by full path, not glob-exported.
+pub mod creator_fee_bridge;

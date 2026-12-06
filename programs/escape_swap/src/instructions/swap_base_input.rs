@@ -43,10 +43,12 @@
 //! On a buy the curve carves it from the quote input (`result.creator_fee`);
 //! on a sell it is computed off-curve from the gross quote output. Because
 //! `deposit_fee` moves native SOL only, the carved wSOL is unwrapped
-//! per trade through a transient swapper-owned wSOL account (`close_account`
-//! → native SOL) before the CPI pulls it from the swapper. See the
-//! `creator_fee_quote` computation and the creator-fee bridge block in the
-//! handler.
+//! per trade through a transient trader-owned wSOL account (`close_account`
+//! → native SOL) before the CPI pulls it from the trader. See the
+//! `creator_fee_quote` computation below and
+//! [`crate::instructions::creator_fee_bridge`] — the bridge, the swap's trader
+//! (the payer, or an optional trailing trader who signed the transaction) and the two accepted
+//! forms of the transient (client-created, or created by the swap at its PDA).
 //!
 //! # Hard gates enforced before the swap math runs
 //!
@@ -80,6 +82,7 @@
 use crate::curve::calculator::CurveCalculator;
 use crate::curve::fees::Fees;
 use crate::error::ErrorCode;
+use crate::instructions::creator_fee_bridge;
 use crate::states::*;
 use crate::utils::token::*;
 use crate::QUOTE_MINT;
@@ -90,13 +93,17 @@ use escape_fee::program::EscapeFee;
 
 #[derive(Accounts)]
 pub struct Swap<'info> {
-    /// The user performing the swap.
+    /// The authority of the input token account: the user performing the
+    /// swap, or a router's program PDA when the router trades through its own
+    /// token accounts.
     ///
-    /// `mut`: the swapper is the `deposit_fee` `trader` — it pays the
-    /// carved creator fee in native SOL (and, on a first-time Cashback deposit,
-    /// the per-user accumulator rent) — and is the `close_account` destination
-    /// for the transient wSOL unwrap, so its lamports change on every
-    /// creator-fee-bearing swap.
+    /// Unless an optional trailing account names the trader
+    /// ([`crate::instructions::creator_fee_bridge::resolve_trader`]), the
+    /// payer is the trader: the `deposit_fee` `trader` — it pays the carved
+    /// creator fee in native SOL (and, on a first-time Cashback deposit, the
+    /// per-user accumulator rent) — the funder and `close_account` destination
+    /// of the transient wSOL, and the event's `swapper`. `mut` because its
+    /// lamports then change on every creator-fee-bearing swap.
     #[account(mut)]
     pub payer: Signer<'info>,
 
@@ -335,46 +342,28 @@ pub struct Swap<'info> {
     #[account(mut)]
     pub creator_fee_destination: UncheckedAccount<'info>,
 
-    /// Transient swapper-owned wSOL token account ("carve in wSOL, unwrap per
-    /// trade"). The carved creator-fee wSOL slice is moved here from the quote
-    /// vault and then `close_account`d back to the swapper, crediting it as
-    /// **native SOL** (1:1) so `deposit_fee` can pull it natively.
+    /// Transient trader-owned wSOL account ("carve in wSOL, unwrap per trade").
+    /// The carved creator-fee wSOL slice is moved here from the quote vault and
+    /// then `close_account`d back to the trader, crediting it as native SOL
+    /// (1:1) so `deposit_fee` can pull it natively.
     ///
-    /// Created (and signed for) by the client as a FRESH ephemeral account per
-    /// trade. Because the handler **unconditionally** `close_account`s this
-    /// account, its freshness is ENFORCED here, not assumed — otherwise a client
-    /// could pass a populated (or canonical) payer-owned wSOL account and have it
-    /// unwrapped / destroyed. Four constraints pin it:
-    ///   * `mint == QUOTE_MINT` — it is a wSOL account.
-    ///   * `owner == payer` — owned by the swapper (who authorizes the close and
-    ///     receives the native SOL).
-    ///   * `amount == 0` — FRESH/empty, so `close_account` can ONLY ever unwrap
-    ///     the carved fee just transferred in, never a pre-existing balance a
-    ///     client smuggled in (`CreatorFeeTransientNotEmpty`).
-    ///   * `key != payer's canonical wSOL ATA` — belt-and-suspenders so a
-    ///     malformed client cannot have its persistent canonical wSOL ATA closed
-    ///     out from under it. wSOL is legacy SPL, so the canonical ATA derives
-    ///     under the legacy token program.
-    /// The owning token program is additionally re-checked direction-aware in the
-    /// handler (must match the quote-side program). Always closed by the handler
-    /// (even on a zero-fee tier) so no rent leaks. A fresh ephemeral keypair (not
-    /// a persistent PDA) means no front-run / griefing surface.
-    #[account(
-        mut,
-        constraint = creator_fee_transient_wsol.mint == QUOTE_MINT
-            @ ErrorCode::CreatorFeeTransientMintMismatch,
-        constraint = creator_fee_transient_wsol.owner == payer.key()
-            @ ErrorCode::CreatorFeeTransientOwnerMismatch,
-        constraint = creator_fee_transient_wsol.amount == 0
-            @ ErrorCode::CreatorFeeTransientNotEmpty,
-        constraint = creator_fee_transient_wsol.key()
-            != anchor_spl::associated_token::get_associated_token_address(
-                &payer.key(),
-                &QUOTE_MINT,
-            )
-            @ ErrorCode::CreatorFeeTransientIsCanonicalAta,
-    )]
-    pub creator_fee_transient_wsol: Box<InterfaceAccount<'info, TokenAccount>>,
+    /// Two forms are accepted (`creator_fee_bridge`):
+    ///   * client-created — a new wSOL account the client created and
+    ///     initialized in the same transaction (EscapeHub's own app). Because the
+    ///     swap always closes it, the swap checks that it is a wSOL account of
+    ///     the quote token program, owned by the trader, has `amount == 0`, and
+    ///     is not the trader's canonical wSOL ATA;
+    ///   * program-created — the PDA `[b"creator_fee_transient", trader]` of this
+    ///     program, passed uninitialized: the swap creates it (the trader fronts
+    ///     the rent; a prefund is swept to the trader first), carves into it and
+    ///     closes it back to the trader in the same instruction, so a router can
+    ///     send the swap as its one instruction.
+    ///
+    /// CHECK: SAFETY — validated (client-created) or created (program-created)
+    /// by `creator_fee_bridge::run_creator_fee_bridge` before anything moves
+    /// into it; any other account fails the client-created checks.
+    #[account(mut)]
+    pub creator_fee_transient_wsol: UncheckedAccount<'info>,
 
     /// System program — `deposit_fee`'s native-SOL transfer + (first-time)
     /// Cashback accumulator init.
@@ -539,8 +528,16 @@ pub(crate) fn enforce_destination_token_program(
     Ok(())
 }
 
-pub fn swap_base_input(ctx: Context<Swap>, amount_in: u64, minimum_amount_out: u64) -> Result<()> {
+pub fn swap_base_input<'info>(
+    ctx: Context<'_, '_, 'info, 'info, Swap<'info>>,
+    amount_in: u64,
+    minimum_amount_out: u64,
+) -> Result<()> {
     require_gt!(amount_in, 0);
+    let trader = creator_fee_bridge::resolve_trader(
+        ctx.remaining_accounts,
+        &ctx.accounts.payer.to_account_info(),
+    )?;
     let pool_id = ctx.accounts.pool_state.key();
     let pool_state = &mut ctx.accounts.pool_state.load_mut()?;
 
@@ -721,7 +718,7 @@ pub fn swap_base_input(ctx: Context<Swap>, amount_in: u64, minimum_amount_out: u
     //   2. output_vault → trader (`amount_received_by_trader`; reduced for
     //      sells by the protocol and creator slices).
     //   3. quote_vault → treasury (`protocol_fee_quote`).
-    //   4. quote_vault → transient → swapper → escape_fee (`creator_fee_quote`).
+    //   4. quote_vault → transient → trader → escape_fee (`creator_fee_quote`).
     // The quote vault is `input_vault` for buys and `output_vault` for sells.
 
     transfer_from_user_to_pool_vault(
@@ -783,79 +780,25 @@ pub fn swap_base_input(ctx: Context<Swap>, amount_in: u64, minimum_amount_out: u
     }
 
     // Route the carved creator-fee slice (Cashback or Sharing) through
-    // `escape_fee::deposit_fee`. The slice is in quote (wSOL);
-    // `deposit_fee` moves NATIVE SOL only, so it is unwrapped per
-    // trade ("carve in wSOL, unwrap per trade"):
-    //   (1) carve: move `creator_fee_quote` wSOL from the quote vault into the
-    //       transient swapper-owned wSOL account (pool authority signs);
-    //   (2) unwrap: `close_account` the transient back to the swapper — closing a
-    //       wSOL account credits its lamports (wrapped balance + rent) to the
-    //       owner as native SOL;
-    //   (3) deposit: CPI `deposit_fee`, which pulls exactly `creator_fee_quote`
-    //       native lamports from the swapper (`trader`) into the coin's cashback
-    //       accumulator (Cashback) or fee_vault (Sharing).
-    // Conservation is exact: wSOL is 1:1 with SOL and the swapper is a pure
-    // native pass-through (it receives the carved fee on close and pays it on
-    // deposit; the transient rent it funded client-side is refunded on close),
-    // so its net change equals exactly the carved fee deducted from the trade.
-    // No CPI return-data is read on the swap path → no return-data ordering
-    // hazard. The whole bridge + CPI is skipped when the carved slice is 0; the
-    // transient itself is ALWAYS closed so the client-provided ephemeral account
-    // never leaks its rent.
-    {
-        // Direction-aware owning-program check on the transient, symmetric to the
-        // protocol-fee destination check: the carve transfer + the close both run
-        // under the quote-side token program, so the transient must be owned by
-        // it (a wSOL account can only be owned by the legacy SPL Token program,
-        // the quote side — this pins it explicitly with a clear error rather
-        // than a cryptic inner-CPI revert).
-        require_keys_eq!(
-            *ctx.accounts
-                .creator_fee_transient_wsol
-                .to_account_info()
-                .owner,
-            quote_token_program_ai.key(),
-            ErrorCode::CreatorFeeTransientTokenProgramMismatch
-        );
-
-        if creator_fee_quote > 0 {
-            transfer_from_pool_vault_to_user(
-                ctx.accounts.authority.to_account_info(),
-                quote_vault.clone(),
-                ctx.accounts.creator_fee_transient_wsol.to_account_info(),
-                quote_mint_ai.clone(),
-                quote_token_program_ai.clone(),
-                creator_fee_quote,
-                quote_decimals,
-                &[&[crate::AUTH_SEED.as_bytes(), &[pool_state.auth_bump]]],
-            )?;
-        }
-
-        // Always close (even on a zero-fee tier) so the ephemeral transient never
-        // leaks rent; the swapper signs as the account authority.
-        close_token_account(
-            ctx.accounts.payer.to_account_info(),
-            ctx.accounts.creator_fee_transient_wsol.to_account_info(),
-            ctx.accounts.payer.to_account_info(),
-            quote_token_program_ai.clone(),
-        )?;
-
-        if creator_fee_quote > 0 {
-            crate::instructions::fee_routing::deposit_creator_fee_cpi(
-                &ctx.accounts.fee_program,
-                &ctx.accounts.fee_router_config,
-                &ctx.accounts.cpi_authority,
-                ctx.bumps.cpi_authority,
-                &ctx.accounts.routing_config,
-                ctx.accounts.base_mint.to_account_info(),
-                &ctx.accounts.creator_fee_destination,
-                ctx.accounts.payer.to_account_info(),
-                &ctx.accounts.system_program,
-                &ctx.accounts.fee_event_authority,
-                creator_fee_quote,
-            )?;
-        }
-    }
+    // `escape_fee::deposit_fee` — carve into the transient, unwrap it to the
+    // trader, deposit from the trader (`creator_fee_bridge`). Conservation is
+    // exact: wSOL is 1:1 with SOL and the trader only passes the fee on
+    // (it receives the carved fee on close and pays it on deposit; the rent it
+    // fronted for the transient comes back on close). No CPI return-data is read
+    // on the swap path → no return-data ordering hazard.
+    creator_fee_bridge::run_creator_fee_bridge(
+        ctx.accounts,
+        ctx.bumps.cpi_authority,
+        pool_state.auth_bump,
+        &trader,
+        &creator_fee_bridge::QuoteSide {
+            vault: quote_vault,
+            mint: quote_mint_ai,
+            token_program: quote_token_program_ai,
+            decimals: quote_decimals,
+        },
+        creator_fee_quote,
+    )?;
 
     // ---- EscapeSwapSwapEvent payload. An indexer projects this into
     // its swap records for the EscapeSwap venue. All
@@ -939,7 +882,7 @@ pub fn swap_base_input(ctx: Context<Swap>, amount_in: u64, minimum_amount_out: u
         ctx.bumps.event_authority,
         &EscapeSwapSwapEvent {
             pool: pool_id,
-            swapper: ctx.accounts.payer.key(),
+            swapper: trader.key(),
             base_mint: ctx.accounts.base_mint.key(),
             is_buy,
             amount_in,

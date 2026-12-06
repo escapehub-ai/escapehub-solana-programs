@@ -101,10 +101,10 @@ pub struct PoolTierTransitionedEvent {
 ///   is 0. `protocol_fee` on this event is computed off-curve as
 ///   `floor(gross_quote × protocol_cbps / 10⁶)`.
 ///
-/// Trader's effective output is reduced by `protocol_fee` on sells
+/// The swap's effective output is reduced by `protocol_fee` on sells
 /// (the slice that goes to treasury) but not on buys (where the curve
-/// already accounted for it). `amount_out` carries the trader's actual
-/// receive amount in both cases.
+/// already accounted for it). `amount_out` carries what the `payer`'s
+/// output token account actually received in both cases.
 ///
 /// `lp_fee` is reported in quote-equivalent units as `floor(gross_quote
 /// × lp_cbps / 10⁶)` for indexer consistency. The actual on-chain LP
@@ -130,7 +130,13 @@ pub struct EscapeSwapSwapEvent {
     /// Canonical pool PDA (created at graduation) at
     /// `[POOL_SEED, global_config, base_mint]`.
     pub pool: Pubkey,
-    /// Trader — the `payer` signer on the `Swap` accounts struct.
+    /// The swap's trader: the optional trailing trader when the swap names one
+    /// — a wallet the executing top-level instruction lists as a signer of the
+    /// transaction — otherwise the `payer` signer
+    /// (`creator_fee_bridge::resolve_trader`). It need not own the token
+    /// accounts that traded with the pool: a router trading through its own
+    /// token accounts signs `payer` with its program PDA, and the pool trades
+    /// with the router's accounts.
     pub swapper: Pubkey,
     /// Base mint — the launchpad coin (a Token-2022 mint with the metadata
     /// extensions only).
@@ -140,14 +146,14 @@ pub struct EscapeSwapSwapEvent {
     /// (= a sell). Direction is resolved from the input mint vs the
     /// `base_mint` pin on the `Swap` accounts struct.
     pub is_buy: bool,
-    /// Trader's input amount in input-side currency. For buys: quote
-    /// (wSOL) sent; for sells: base sent. Neither pool mint carries a
-    /// transfer fee (the base mint is metadata-only; wSOL is legacy
-    /// SPL), so this is exactly what left the trader.
+    /// Input amount in input-side currency: what left the `payer`'s input
+    /// token account (a router's own account on a routed swap, so not
+    /// necessarily the trader's). For buys: quote (wSOL); for sells: base.
+    /// Neither pool mint carries a transfer fee (metadata-only base; legacy SPL wSOL).
     pub amount_in: u64,
-    /// Trader's receive amount in output-side currency, after the
-    /// protocol- and creator-fee deductions (sells only). For buys: base
-    /// received; for sells: net quote received.
+    /// Output amount in output-side currency: what the `payer`'s output
+    /// token account received, after the protocol- and creator-fee
+    /// deductions (sells only). For buys: base; for sells: net quote.
     pub amount_out: u64,
     /// Quote-leg amount of the swap, denominated in quote units
     /// (SOL lamports). For buys: the quote input. For sells: the

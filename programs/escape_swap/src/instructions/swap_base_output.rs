@@ -56,17 +56,22 @@ use super::swap_base_input::{
 use crate::curve::calculator::CurveCalculator;
 use crate::curve::fees::Fees;
 use crate::error::ErrorCode;
+use crate::instructions::creator_fee_bridge;
 use crate::states::EscapeSwapSwapEvent;
 use crate::utils::token::*;
 use anchor_lang::prelude::*;
 use anchor_lang::solana_program;
 
-pub fn swap_base_output(
-    ctx: Context<Swap>,
+pub fn swap_base_output<'info>(
+    ctx: Context<'_, '_, 'info, 'info, Swap<'info>>,
     max_amount_in: u64,
     amount_out_received: u64,
 ) -> Result<()> {
     require_gt!(amount_out_received, 0);
+    let trader = creator_fee_bridge::resolve_trader(
+        ctx.remaining_accounts,
+        &ctx.accounts.payer.to_account_info(),
+    )?;
     let pool_id = ctx.accounts.pool_state.key();
     let pool_state = &mut ctx.accounts.pool_state.load_mut()?;
 
@@ -280,7 +285,7 @@ pub fn swap_base_output(
     //   2. output_vault → trader (`amount_received_by_trader`; reduced for
     //      sells by the protocol and creator slices).
     //   3. quote_vault → treasury (`protocol_fee_quote`).
-    //   4. quote_vault → transient → swapper → escape_fee (`creator_fee_quote`).
+    //   4. quote_vault → transient → trader → escape_fee (`creator_fee_quote`).
     // The quote vault is `input_vault` for buys and `output_vault` for sells.
 
     transfer_from_user_to_pool_vault(
@@ -342,57 +347,21 @@ pub fn swap_base_output(
     }
 
     // Route the carved creator-fee slice (Cashback or Sharing) through
-    // `escape_fee::deposit_fee` via the wSOL→native transient unwrap.
-    // Identical mechanism to swap_base_input (carve → close → deposit); see that
-    // file's creator-fee bridge block for the full conservation rationale. The
-    // bridge + CPI is skipped when the carved slice is 0; the transient is
-    // ALWAYS closed so the client-provided ephemeral account never leaks rent.
-    {
-        require_keys_eq!(
-            *ctx.accounts
-                .creator_fee_transient_wsol
-                .to_account_info()
-                .owner,
-            quote_token_program_ai.key(),
-            ErrorCode::CreatorFeeTransientTokenProgramMismatch
-        );
-
-        if creator_fee_quote > 0 {
-            transfer_from_pool_vault_to_user(
-                ctx.accounts.authority.to_account_info(),
-                quote_vault.clone(),
-                ctx.accounts.creator_fee_transient_wsol.to_account_info(),
-                quote_mint_ai.clone(),
-                quote_token_program_ai.clone(),
-                creator_fee_quote,
-                quote_decimals,
-                &[&[crate::AUTH_SEED.as_bytes(), &[pool_state.auth_bump]]],
-            )?;
-        }
-
-        close_token_account(
-            ctx.accounts.payer.to_account_info(),
-            ctx.accounts.creator_fee_transient_wsol.to_account_info(),
-            ctx.accounts.payer.to_account_info(),
-            quote_token_program_ai.clone(),
-        )?;
-
-        if creator_fee_quote > 0 {
-            crate::instructions::fee_routing::deposit_creator_fee_cpi(
-                &ctx.accounts.fee_program,
-                &ctx.accounts.fee_router_config,
-                &ctx.accounts.cpi_authority,
-                ctx.bumps.cpi_authority,
-                &ctx.accounts.routing_config,
-                ctx.accounts.base_mint.to_account_info(),
-                &ctx.accounts.creator_fee_destination,
-                ctx.accounts.payer.to_account_info(),
-                &ctx.accounts.system_program,
-                &ctx.accounts.fee_event_authority,
-                creator_fee_quote,
-            )?;
-        }
-    }
+    // `escape_fee::deposit_fee` via the wSOL→native transient unwrap — the
+    // same bridge as swap_base_input (`creator_fee_bridge`).
+    creator_fee_bridge::run_creator_fee_bridge(
+        ctx.accounts,
+        ctx.bumps.cpi_authority,
+        pool_state.auth_bump,
+        &trader,
+        &creator_fee_bridge::QuoteSide {
+            vault: quote_vault,
+            mint: quote_mint_ai,
+            token_program: quote_token_program_ai,
+            decimals: quote_decimals,
+        },
+        creator_fee_quote,
+    )?;
 
     // ---- EscapeSwapSwapEvent payload. See `swap_base_input` for the
     // field-by-field documentation. `gross_quote` semantics: for buys, the
@@ -460,7 +429,7 @@ pub fn swap_base_output(
         ctx.bumps.event_authority,
         &EscapeSwapSwapEvent {
             pool: pool_id,
-            swapper: ctx.accounts.payer.key(),
+            swapper: trader.key(),
             base_mint: ctx.accounts.base_mint.key(),
             is_buy,
             amount_in: result_input_amount_u64,

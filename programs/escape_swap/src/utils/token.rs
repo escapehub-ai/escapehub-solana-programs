@@ -136,11 +136,11 @@ pub fn token_burn<'a>(
     )
 }
 
-/// Create and initialize a pool vault: a token account at a PDA of this
-/// program (`signer_seeds`), sized for the mint's required account extensions
-/// and owned by `token_program`, with `authority` as its owner. Rent comes
-/// from `payer` after any pre-fund is drained (see
-/// [`create_or_allocate_account`]).
+/// Create and initialize a token account at a PDA of this program
+/// (`signer_seeds`) — a pool vault, or a swap's program-created creator-fee
+/// transient — sized for the mint's required account extensions and owned by
+/// `token_program`, with `authority` as its owner. Rent comes from `payer`
+/// after any pre-fund is drained to it (see [`create_or_allocate_account`]).
 pub fn create_token_account<'a>(
     authority: &AccountInfo<'a>,
     payer: &AccountInfo<'a>,

@@ -19,14 +19,17 @@ The binaries are built with [`solana-verify`](https://github.com/Ellipsis-Labs/s
 0.5.2 in the Docker image
 `solanafoundation/solana-verifiable-build@sha256:6c73adc767ee7ff212f2532d4695472b12f3d4ac20aea3db22b89d8c614dac50`
 (Solana 4.0.1, the version `Cargo.toml` names under `[workspace.metadata.cli]`),
-with the `mainnet` cargo feature:
+with the `mainnet` cargo feature. EscapeSwap is built for SBPF v3
+(`--arch v3`); Escape Curve and Escape Fee use the default target:
 
 ```bash
 IMAGE=solanafoundation/solana-verifiable-build@sha256:6c73adc767ee7ff212f2532d4695472b12f3d4ac20aea3db22b89d8c614dac50
-for lib in escape_fee escape_swap escape_curve; do
+for lib in escape_fee escape_curve; do
   solana-verify build --base-image "$IMAGE" --library-name "$lib" -- --features mainnet
   solana-verify get-executable-hash "target/deploy/$lib.so"
 done
+solana-verify build --base-image "$IMAGE" --arch v3 --library-name escape_swap -- --features mainnet
+solana-verify get-executable-hash target/deploy/escape_swap.so
 ```
 
 Each program must be built on its own (`--library-name`). A single build of
@@ -43,7 +46,7 @@ solana-verify get-program-hash -u mainnet-beta <program id>
 |--------------|-----------------|
 | Escape Curve | `fb518e568a0ac36c122a9f9bbd54748e1942354acd6793b74f9a9a3064ae85d7` |
 | Escape Fee   | `159ca0f3aca96de4d43e54b356b30497c0e448c0db51473d2f9245d1416dbc3e` |
-| EscapeSwap   | `388336890ae6349a26dfd8c9e450385893d36f08cdb3c69dd0d9a241f16afd59` |
+| EscapeSwap   | `9c2801126dec4411cb5499aad5e5c4ab63f8e01442e738c76fd166302b988ebb` |
 
 ## Security
 
