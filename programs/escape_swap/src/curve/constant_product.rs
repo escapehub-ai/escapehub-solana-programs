@@ -1,45 +1,155 @@
-//! The Uniswap invariant: constant-product (x · y = k) swaps.
+//! The Uniswap invariantConstantProductCurve::
 
-use crate::utils::CheckedCeilDiv;
+use crate::{
+    curve::calculator::{RoundDirection, TradingTokenResult},
+    utils::CheckedCeilDiv,
+};
 
-/// Constant-product curve math.
+/// ConstantProductCurve struct implementing CurveCalculator
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct ConstantProductCurve;
 
 impl ConstantProductCurve {
-    /// Output for `input_amount` of the input token (fees already removed):
-    /// `delta_y = (delta_x · y) / (x + delta_x)`, floored. `None` on overflow or
-    /// an empty pool (`x + delta_x == 0`).
+    /// Constant product swap ensures x * y = constant
+    /// The constant product swap calculation, factored out of its class for reuse.
+    ///
+    /// This is guaranteed to work for all values such that:
+    ///  - 1 <= source_vault_amount * destination_vault_amount <= u128::MAX
+    ///  - 1 <= source_amount <= u64::MAX
     pub fn swap_base_input_without_fees(
         input_amount: u128,
         input_vault_amount: u128,
         output_vault_amount: u128,
-    ) -> Option<u128> {
-        let numerator = input_amount.checked_mul(output_vault_amount)?;
-        let denominator = input_vault_amount.checked_add(input_amount)?;
-        numerator.checked_div(denominator)
+    ) -> u128 {
+        // (x + delta_x) * (y - delta_y) = x * y
+        // delta_y = (delta_x * y) / (x + delta_x)
+        let numerator = input_amount.checked_mul(output_vault_amount).unwrap();
+        let denominator = input_vault_amount.checked_add(input_amount).unwrap();
+        let output_amount = numerator.checked_div(denominator).unwrap();
+        output_amount
     }
 
-    /// Input (fees excluded) that buys exactly `output_amount` of the output
-    /// token: `delta_x = (x · delta_y) / (y − delta_y)`, rounded up. `None` on
-    /// overflow or when `output_amount` is at or above the output reserve.
     pub fn swap_base_output_without_fees(
         output_amount: u128,
         input_vault_amount: u128,
         output_vault_amount: u128,
-    ) -> Option<u128> {
-        let numerator = input_vault_amount.checked_mul(output_amount)?;
-        let denominator = output_vault_amount.checked_sub(output_amount)?;
-        numerator.checked_ceil_div(denominator)
+    ) -> u128 {
+        // (x + delta_x) * (y - delta_y) = x * y
+        // delta_x = (x * delta_y) / (y - delta_y)
+        let numerator = input_vault_amount.checked_mul(output_amount).unwrap();
+        let denominator = output_vault_amount.checked_sub(output_amount).unwrap();
+        let input_amount = numerator.checked_ceil_div(denominator).unwrap();
+        input_amount
+    }
+
+    /// Get the amount of trading tokens for the given amount of pool tokens,
+    /// provided the total trading tokens and supply of pool tokens.
+    ///
+    /// The constant product implementation is a simple ratio calculation for how
+    /// many trading tokens correspond to a certain number of pool tokens
+    pub fn lp_tokens_to_trading_tokens(
+        lp_token_amount: u128,
+        lp_token_supply: u128,
+        token_0_vault_amount: u128,
+        token_1_vault_amount: u128,
+        round_direction: RoundDirection,
+    ) -> Option<TradingTokenResult> {
+        let mut token_0_amount = lp_token_amount
+            .checked_mul(token_0_vault_amount)?
+            .checked_div(lp_token_supply)?;
+        let mut token_1_amount = lp_token_amount
+            .checked_mul(token_1_vault_amount)?
+            .checked_div(lp_token_supply)?;
+        let (token_0_amount, token_1_amount) = match round_direction {
+            RoundDirection::Floor => (token_0_amount, token_1_amount),
+            RoundDirection::Ceiling => {
+                let token_0_remainder = lp_token_amount
+                    .checked_mul(token_0_vault_amount)?
+                    .checked_rem(lp_token_supply)?;
+                // Also check for 0 token A and B amount to avoid taking too much
+                // for tiny amounts of pool tokens.  For example, if someone asks
+                // for 1 pool token, which is worth 0.01 token A, we avoid the
+                // ceiling of taking 1 token A and instead return 0, for it to be
+                // rejected later in processing.
+                if token_0_remainder > 0 && token_0_amount > 0 {
+                    token_0_amount += 1;
+                }
+                let token_1_remainder = lp_token_amount
+                    .checked_mul(token_1_vault_amount)?
+                    .checked_rem(lp_token_supply)?;
+                if token_1_remainder > 0 && token_1_amount > 0 {
+                    token_1_amount += 1;
+                }
+                (token_0_amount, token_1_amount)
+            }
+        };
+        Some(TradingTokenResult {
+            token_0_amount,
+            token_1_amount,
+        })
     }
 }
 
 #[cfg(test)]
 mod tests {
     use {
-        super::*, crate::curve::calculator::test::check_curve_value_from_swap,
+        super::*,
+        crate::curve::calculator::{
+            test::{
+                check_curve_value_from_swap, check_pool_value_from_deposit,
+                check_pool_value_from_withdraw, total_and_intermediate,
+            },
+            RoundDirection, TradeDirection,
+        },
         proptest::prelude::*,
     };
+
+    fn check_pool_token_rate(
+        token_a: u128,
+        token_b: u128,
+        deposit: u128,
+        supply: u128,
+        expected_a: u128,
+        expected_b: u128,
+    ) {
+        let results = ConstantProductCurve::lp_tokens_to_trading_tokens(
+            deposit,
+            supply,
+            token_a,
+            token_b,
+            RoundDirection::Ceiling,
+        )
+        .unwrap();
+        assert_eq!(results.token_0_amount, expected_a);
+        assert_eq!(results.token_1_amount, expected_b);
+    }
+
+    #[test]
+    fn trading_token_conversion() {
+        check_pool_token_rate(2, 49, 5, 10, 1, 25);
+        check_pool_token_rate(100, 202, 5, 101, 5, 10);
+        check_pool_token_rate(5, 501, 2, 10, 1, 101);
+    }
+
+    #[test]
+    fn fail_trading_token_conversion() {
+        let results = ConstantProductCurve::lp_tokens_to_trading_tokens(
+            5,
+            10,
+            u128::MAX,
+            0,
+            RoundDirection::Floor,
+        );
+        assert!(results.is_none());
+        let results = ConstantProductCurve::lp_tokens_to_trading_tokens(
+            5,
+            10,
+            0,
+            u128::MAX,
+            RoundDirection::Floor,
+        );
+        assert!(results.is_none());
+    }
 
     fn test_truncation(
         source_amount: u128,
@@ -53,8 +163,7 @@ mod tests {
             source_amount,
             swap_source_amount,
             swap_destination_amount,
-        )
-        .unwrap();
+        );
         assert_eq!(source_amount, expected_source_amount_swapped);
         assert_eq!(
             destination_amount_swapped,
@@ -107,25 +216,6 @@ mod tests {
         }
     }
 
-    /// Degenerate inputs fail closed (`None`) instead of panicking.
-    #[test]
-    fn degenerate_inputs_return_none() {
-        // Empty pool on the input side with a zero input: 0 / 0.
-        assert_eq!(ConstantProductCurve::swap_base_input_without_fees(0, 0, 10), None);
-        // Overflowing numerator.
-        assert_eq!(
-            ConstantProductCurve::swap_base_input_without_fees(u128::MAX, 1, 2),
-            None
-        );
-        // Exact output at or above the output reserve.
-        assert_eq!(ConstantProductCurve::swap_base_output_without_fees(10, 5, 10), None);
-        assert_eq!(ConstantProductCurve::swap_base_output_without_fees(11, 5, 10), None);
-        assert_eq!(
-            ConstantProductCurve::swap_base_output_without_fees(9, 5, 10),
-            Some(45)
-        );
-    }
-
     proptest! {
         #[test]
         fn curve_value_does_not_decrease_from_swap(
@@ -137,6 +227,56 @@ mod tests {
                 source_token_amount as u128,
                 swap_source_amount as u128,
                 swap_destination_amount as u128,
+                TradeDirection::ZeroForOne
+            );
+        }
+    }
+
+    proptest! {
+        #[test]
+        fn curve_value_does_not_decrease_from_deposit(
+            pool_token_amount in 1..u64::MAX,
+            pool_token_supply in 1..u64::MAX,
+            swap_token_a_amount in 1..u64::MAX,
+            swap_token_b_amount in 1..u64::MAX,
+        ) {
+            let pool_token_amount = pool_token_amount as u128;
+            let pool_token_supply = pool_token_supply as u128;
+            let swap_token_a_amount = swap_token_a_amount as u128;
+            let swap_token_b_amount = swap_token_b_amount as u128;
+            // Make sure we will get at least one trading token out for each
+            // side, otherwise the calculation fails
+            prop_assume!(pool_token_amount * swap_token_a_amount / pool_token_supply >= 1);
+            prop_assume!(pool_token_amount * swap_token_b_amount / pool_token_supply >= 1);
+            check_pool_value_from_deposit(
+                pool_token_amount,
+                pool_token_supply,
+                swap_token_a_amount,
+                swap_token_b_amount,
+            );
+        }
+    }
+
+    proptest! {
+        #[test]
+        fn curve_value_does_not_decrease_from_withdraw(
+            (pool_token_supply, pool_token_amount) in total_and_intermediate(u64::MAX),
+            swap_token_a_amount in 1..u64::MAX,
+            swap_token_b_amount in 1..u64::MAX,
+        ) {
+            let pool_token_amount = pool_token_amount as u128;
+            let pool_token_supply = pool_token_supply as u128;
+            let swap_token_a_amount = swap_token_a_amount as u128;
+            let swap_token_b_amount = swap_token_b_amount as u128;
+            // Make sure we will get at least one trading token out for each
+            // side, otherwise the calculation fails
+            prop_assume!(pool_token_amount * swap_token_a_amount / pool_token_supply >= 1);
+            prop_assume!(pool_token_amount * swap_token_b_amount / pool_token_supply >= 1);
+            check_pool_value_from_withdraw(
+                pool_token_amount,
+                pool_token_supply,
+                swap_token_a_amount,
+                swap_token_b_amount,
             );
         }
     }

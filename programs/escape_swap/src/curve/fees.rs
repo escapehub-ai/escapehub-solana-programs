@@ -62,26 +62,15 @@ impl Fees {
         )
     }
 
-    /// The creator's share of a combined `trade + creator` fee:
-    /// `floor(total_fee × creator_rate / (trade_rate + creator_rate))`.
-    ///
-    /// A tier whose combined rate is zero (e.g. the sell leg of an
-    /// `lp_fee_cbps = 0` tier, where the curve sees rates `(lp, 0, 0, 0)`)
-    /// charges no fee at all, so the creator's share is zero — never a
-    /// division by zero that would revert the swap.
     pub fn split_creator_fee(
         total_fee: u128,
         trade_fee_rate: u64,
         creator_fee_rate: u64,
     ) -> Option<u128> {
-        let combined_rate = trade_fee_rate.checked_add(creator_fee_rate)?;
-        if combined_rate == 0 {
-            return Some(0);
-        }
         floor_div(
             total_fee,
             u128::from(creator_fee_rate),
-            u128::from(combined_rate),
+            u128::from(trade_fee_rate + creator_fee_rate),
         )
     }
 
