@@ -1,289 +1,174 @@
 pub mod curve;
 pub mod error;
+pub mod evcpi;
 pub mod instructions;
 pub mod states;
 pub mod utils;
-use crate::curve::fees::FEE_RATE_DENOMINATOR_VALUE;
 use anchor_lang::prelude::*;
 use instructions::*;
-pub use states::CreatorFeeOn;
 
-#[cfg(not(feature = "no-entrypoint"))]
-solana_security_txt::security_txt! {
-    name: "raydium-cp-swap",
-    project_url: "https://raydium.io",
-    contacts: "link:https://immunefi.com/bounty/raydium",
-    policy: "https://immunefi.com/bounty/raydium",
-    source_code: "https://github.com/raydium-io/raydium-cp-swap",
-    preferred_languages: "en",
-    auditors: "https://github.com/raydium-io/raydium-docs/blob/master/audit/MadShield%20Q1%202024/raydium-cp-swap-v-1.0.0.pdf"
-}
+#[cfg(not(feature = "no-idl"))]
+compile_error!(
+    "escape_swap is built without Anchor's on-chain IDL instructions: keep the `no-idl` feature enabled"
+);
 
-#[cfg(feature = "devnet")]
-declare_id!("DRaycpLY18LhpbydsBWbVJtxpNv9oXPgjRSfpF2bWpYb");
-#[cfg(not(feature = "devnet"))]
-declare_id!("CPMMoo8L3F4NbTegBCKVNunggL7H1ZpdTHKxQB5qKP1C");
+// This program's id on the network the build targets — devnet by default,
+// mainnet with `--features mainnet` (escape_fee's src/program_ids.rs, the one
+// place every EscapeHub program id is written).
+escape_fee::with_program_id!(escape_swap, declare_id);
 
-pub mod admin {
-    use super::{pubkey, Pubkey};
-    #[cfg(feature = "devnet")]
-    pub const ID: Pubkey = pubkey!("DRayqG9RXYi8WHgWEmRQGrUWRWbhjYWYkCRJDd6JBBak");
-    #[cfg(not(feature = "devnet"))]
-    pub const ID: Pubkey = pubkey!("GThUX1Atko4tqhN2NaiTazWSeFWMuiUvfFnyJyUghFMJ");
-}
+// escape_fee accepts creator-fee deposits only from the two programs it pins at
+// compile time; this program must be the EscapeSwap it pins.
+const _: () = assert!(
+    escape_fee::same_pubkey(&escape_fee::ESCAPE_SWAP_PROGRAM_ID, &ID_CONST),
+    "escape_fee pins a different escape_swap program id"
+);
 
-pub mod create_pool_fee_reveiver {
-    use super::{pubkey, Pubkey};
-    #[cfg(feature = "devnet")]
-    pub const ID: Pubkey = pubkey!("3oE58BKVt8KuYkGxx8zBojugnymWmBiyafWgMrnb6eYy");
-    #[cfg(not(feature = "devnet"))]
-    pub const ID: Pubkey = pubkey!("DNXgeM9EiiaAbaWvwjHj9fQQLAX5ZsfHyvmYUNRAdNC8");
-}
-
+/// Seed of the vault- and LP-mint-authority PDA `[AUTH_SEED]`.
 pub const AUTH_SEED: &str = "vault_and_lp_mint_auth_seed";
 
+/// The quote mint of every EscapeSwap pool: wrapped SOL (the only quote asset). Protocol and
+/// creator fees are always taken in it.
+pub const QUOTE_MINT: Pubkey = anchor_spl::token::spl_token::native_mint::ID;
+
+// The program's security.txt (https://github.com/neodyme-labs/solana-security-txt),
+// which explorers read for the security contact. Only the deployed program
+// carries it: a crate depending on this one through `cpi` (`no-entrypoint`)
+// never compiles a copy into its own binary.
+#[cfg(not(feature = "no-entrypoint"))]
+solana_security_txt::security_txt! {
+    name: "EscapeSwap",
+    project_url: "https://escapehub.ai",
+    contacts: "email:support@escapehub.ai",
+    policy: "https://github.com/escapehub-ai/escapehub-solana-programs/blob/main/SECURITY.md",
+    preferred_languages: "en",
+    source_code: "https://github.com/escapehub-ai/escapehub-solana-programs"
+}
+
 #[program]
-pub mod raydium_cp_swap {
+pub mod escape_swap {
     use super::*;
 
-    // The configuration of AMM protocol, include trade fee and protocol fee
-    /// # Arguments
+    /// Initialize the program-wide [`GlobalConfig`] PDA, which holds
+    /// the market-cap-indexed fee tier table, the protocol-treasury
+    /// allowlist, the admin, and the pinned escape_curve GlobalConfig the
+    /// swaps read the global stop from (derived here from the compile-time
+    /// escape_curve program id).
     ///
-    /// * `ctx`- The accounts needed by instruction.
-    /// * `index` - The index of amm config, there may be multiple config.
-    /// * `trade_fee_rate` - Trade fee rate, can be changed.
-    /// * `protocol_fee_rate` - The rate of protocol fee within trade fee.
-    /// * `fund_fee_rate` - The rate of fund fee within trade fee.
-    ///
-    pub fn create_amm_config(
-        ctx: Context<CreateAmmConfig>,
-        index: u16,
-        trade_fee_rate: u64,
-        protocol_fee_rate: u64,
-        fund_fee_rate: u64,
-        create_pool_fee: u64,
-        creator_fee_rate: u64,
+    /// The program's BPF Loader Upgradeable upgrade authority is the only
+    /// permitted signer (enforced by the `program` / `program_data`
+    /// constraints on [`InitializeGlobalConfig`]) and becomes the initial
+    /// admin; the fixed `[b"swap_config"]` seed also causes every subsequent
+    /// invocation to fail inside Anchor's `init`. Emits
+    /// `GlobalConfigInitializedEvent`.
+    pub fn initialize_global_config(
+        ctx: Context<InitializeGlobalConfig>,
+        params: InitializeGlobalConfigParams,
     ) -> Result<()> {
-        assert!(trade_fee_rate + creator_fee_rate < FEE_RATE_DENOMINATOR_VALUE);
-        assert!(protocol_fee_rate <= FEE_RATE_DENOMINATOR_VALUE);
-        assert!(fund_fee_rate <= FEE_RATE_DENOMINATOR_VALUE);
-        assert!(fund_fee_rate + protocol_fee_rate <= FEE_RATE_DENOMINATOR_VALUE);
-        instructions::create_amm_config(
-            ctx,
-            index,
-            trade_fee_rate,
-            protocol_fee_rate,
-            fund_fee_rate,
-            create_pool_fee,
-            creator_fee_rate,
-        )
+        instructions::initialize_global_config(ctx, params)
     }
 
-    /// Updates the owner of the amm config
-    /// Must be called by the current owner or admin
+    /// Atomic launchpad-graduation pool creation: the curve-completing buy
+    /// creates and seeds the coin's one canonical pool in the same instruction.
     ///
-    /// # Arguments
+    /// Permissioned: the only legal signer is the coin's bonding-curve PDA on
+    /// escape_curve (`["bonding-curve", base_mint]` under the compile-time
+    /// escape_curve program id), which calls in via `invoke_signed` from the
+    /// graduating escape_curve `buy` (atomic graduation). That buy is
+    /// also why this instruction needs no global-stop read: it refuses while
+    /// the deployment is globally stopped.
     ///
-    /// * `ctx`- The context of accounts
-    /// * `trade_fee_rate`- The new trade fee rate of amm config, be set when `param` is 0
-    /// * `protocol_fee_rate`- The new protocol fee rate of amm config, be set when `param` is 1
-    /// * `fund_fee_rate`- The new fund fee rate of amm config, be set when `param` is 2
-    /// * `new_owner`- The config's new owner, be set when `param` is 3
-    /// * `new_fund_owner`- The config's new fund owner, be set when `param` is 4
-    /// * `param`- The value can be 0 | 1 | 2 | 3 | 4, otherwise will report a error
+    /// The handler: validates the caller PDA (`CallerNotBondingCurvePda`);
+    /// requires a Token-2022 base mint carrying exactly the self-pointing
+    /// MetadataPointer + TokenMetadata extensions (metadata-only) with every
+    /// mint, freeze, metadata-pointer and metadata-update authority revoked;
+    /// pins the quote mint to wrapped SOL; creates both vaults, the
+    /// LP mint and the curve's LP ATA; seeds the reserves; mints the initial
+    /// LP supply, burns all of it and closes both LP-mint authorities to
+    /// `None` (permanent liquidity lock).
     ///
-    pub fn update_amm_config(ctx: Context<UpdateAmmConfig>, param: u8, value: u64) -> Result<()> {
-        instructions::update_amm_config(ctx, param, value)
-    }
-
-    /// Update pool status for given value
+    /// The pool state is initialized with `canonical = true` and
+    /// `last_tier_index = u8::MAX`, so the first swap emits a
+    /// `PoolTierTransitionedEvent` regardless of which tier the seeded
+    /// reserves resolve to.
     ///
-    /// # Arguments
+    /// This handler is the ONLY pool-creation path. The program
+    /// exposes no liquidity deposit/withdraw, no fee-collection and no
+    /// per-pool admin surface: LP is burned at birth, the protocol
+    /// fee is paid per trade to an allowlisted treasury, the creator fee is
+    /// routed per trade through `escape_fee` (Cashback or Sharing), the admin
+    /// cannot withdraw liquidity, and the market-cap fee table lives in
+    /// `GlobalConfig`.
     ///
-    /// * `ctx`- The context of accounts
-    /// * `status` - The value of status
-    ///
-    pub fn update_pool_status(ctx: Context<UpdatePoolStatus>, status: u8) -> Result<()> {
-        instructions::update_pool_status(ctx, status)
-    }
-
-    /// Collect the protocol fee accrued to the pool
-    ///
-    /// # Arguments
-    ///
-    /// * `ctx` - The context of accounts
-    /// * `amount_0_requested` - The maximum amount of token_0 to send, can be 0 to collect fees in only token_1
-    /// * `amount_1_requested` - The maximum amount of token_1 to send, can be 0 to collect fees in only token_0
-    ///
-    pub fn collect_protocol_fee(
-        ctx: Context<CollectProtocolFee>,
-        amount_0_requested: u64,
-        amount_1_requested: u64,
+    /// * `init_base_amount` — base tokens (the coin) the curve transfers into
+    ///   the pool's base vault from `caller_base_account`.
+    /// * `init_quote_amount` — lamports moved from the signer `curve_vault`
+    ///   into the pool's native wSOL quote vault (then `sync_native`ed).
+    pub fn initialize_canonical_pool(
+        ctx: Context<InitializeCanonicalPool>,
+        init_base_amount: u64,
+        init_quote_amount: u64,
     ) -> Result<()> {
-        instructions::collect_protocol_fee(ctx, amount_0_requested, amount_1_requested)
+        instructions::initialize_canonical_pool(ctx, init_base_amount, init_quote_amount)
     }
 
-    /// Collect the fund fee accrued to the pool
+    /// Exact-input swap: `amount_in` of the input token for at least
+    /// `minimum_amount_out` of the output token. Refused with
+    /// `GloballyPaused` while EscapeHub's Solana deployment is globally
+    /// stopped.
     ///
-    /// # Arguments
-    ///
-    /// * `ctx` - The context of accounts
-    /// * `amount_0_requested` - The maximum amount of token_0 to send, can be 0 to collect fees in only token_1
-    /// * `amount_1_requested` - The maximum amount of token_1 to send, can be 0 to collect fees in only token_0
-    ///
-    pub fn collect_fund_fee(
-        ctx: Context<CollectFundFee>,
-        amount_0_requested: u64,
-        amount_1_requested: u64,
-    ) -> Result<()> {
-        instructions::collect_fund_fee(ctx, amount_0_requested, amount_1_requested)
-    }
-
-    /// Collect the creator fee
-    ///
-    /// # Arguments
-    ///
-    /// * `ctx` - The context of accounts
-    ///
-    pub fn collect_creator_fee(ctx: Context<CollectCreatorFee>) -> Result<()> {
-        instructions::collect_creator_fee(ctx)
-    }
-
-    /// Create a permission account
-    ///
-    /// # Arguments
-    ///
-    /// * `ctx`- The context of accounts
-    ///
-    pub fn create_permission_pda(ctx: Context<CreatePermissionPda>) -> Result<()> {
-        instructions::create_permission_pda(ctx)
-    }
-
-    /// Close a permission account
-    ///
-    /// # Arguments
-    ///
-    /// * `ctx`- The context of accounts
-    ///
-    pub fn close_permission_pda(ctx: Context<ClosePermissionPda>) -> Result<()> {
-        instructions::close_permission_pda(ctx)
-    }
-
-    /// Creates a pool for the given token pair and the initial price
-    ///
-    /// # Arguments
-    ///
-    /// * `ctx`- The context of accounts
-    /// * `init_amount_0` - the initial amount_0 to deposit
-    /// * `init_amount_1` - the initial amount_1 to deposit
-    /// * `open_time` - the timestamp allowed for swap
-    ///
-    pub fn initialize(
-        ctx: Context<Initialize>,
-        init_amount_0: u64,
-        init_amount_1: u64,
-        open_time: u64,
-    ) -> Result<()> {
-        instructions::initialize(ctx, init_amount_0, init_amount_1, open_time)
-    }
-
-    /// Create a pool with permission
-    ///
-    /// # Arguments
-    ///
-    /// * `ctx`- The context of accounts
-    /// * `init_amount_0` - the initial amount_0 to deposit
-    /// * `init_amount_1` - the initial amount_1 to deposit
-    /// * `open_time` - the timestamp allowed for swap
-    /// * `creator_fee_on` - creator fee model, 0：both token0 and token1 (depends on the input), 1: only token0, 2: only token1
-    ///
-    pub fn initialize_with_permission(
-        ctx: Context<InitializeWithPermission>,
-        init_amount_0: u64,
-        init_amount_1: u64,
-        open_time: u64,
-        creator_fee_on: CreatorFeeOn,
-    ) -> Result<()> {
-        instructions::initialize_with_permission(
-            ctx,
-            init_amount_0,
-            init_amount_1,
-            open_time,
-            creator_fee_on,
-        )
-    }
-
-    /// Deposit lp token to the pool
-    ///
-    /// # Arguments
-    ///
-    /// * `ctx`- The context of accounts
-    /// * `lp_token_amount` - Increased number of LPs
-    /// * `maximum_token_0_amount` -  Maximum token 0 amount to deposit, prevents excessive slippage
-    /// * `maximum_token_1_amount` - Maximum token 1 amount to deposit, prevents excessive slippage
-    ///
-    pub fn deposit(
-        ctx: Context<Deposit>,
-        lp_token_amount: u64,
-        maximum_token_0_amount: u64,
-        maximum_token_1_amount: u64,
-    ) -> Result<()> {
-        instructions::deposit(
-            ctx,
-            lp_token_amount,
-            maximum_token_0_amount,
-            maximum_token_1_amount,
-        )
-    }
-
-    /// Withdraw lp for token0 and token1
-    ///
-    /// # Arguments
-    ///
-    /// * `ctx`- The context of accounts
-    /// * `lp_token_amount` - Amount of pool tokens to burn. User receives an output of token a and b based on the percentage of the pool tokens that are returned.
-    /// * `minimum_token_0_amount` -  Minimum amount of token 0 to receive, prevents excessive slippage
-    /// * `minimum_token_1_amount` -  Minimum amount of token 1 to receive, prevents excessive slippage
-    ///
-    pub fn withdraw(
-        ctx: Context<Withdraw>,
-        lp_token_amount: u64,
-        minimum_token_0_amount: u64,
-        minimum_token_1_amount: u64,
-    ) -> Result<()> {
-        instructions::withdraw(
-            ctx,
-            lp_token_amount,
-            minimum_token_0_amount,
-            minimum_token_1_amount,
-        )
-    }
-
-    /// Swap the tokens in the pool base input amount
-    ///
-    /// # Arguments
-    ///
-    /// * `ctx`- The context of accounts
-    /// * `amount_in` -  input amount to transfer, output to DESTINATION is based on the exchange rate
-    /// * `minimum_amount_out` -  Minimum amount of output token, prevents excessive slippage
-    ///
-    pub fn swap_base_input(
-        ctx: Context<Swap>,
+    /// An optional pair of remaining accounts may follow the fixed accounts:
+    /// the swap's named trader, a writable signer of the route instruction,
+    /// then the instructions sysvar. The token accounts that trade with the
+    /// pool stay the `payer`'s (see [`instructions::creator_fee_bridge`]).
+    pub fn swap_base_input<'info>(
+        ctx: Context<'_, '_, 'info, 'info, Swap<'info>>,
         amount_in: u64,
         minimum_amount_out: u64,
     ) -> Result<()> {
         instructions::swap_base_input(ctx, amount_in, minimum_amount_out)
     }
 
-    /// Swap the tokens in the pool base output amount
-    ///
-    /// # Arguments
-    ///
-    /// * `ctx`- The context of accounts
-    /// * `max_amount_in` -  input amount prevents excessive slippage
-    /// * `amount_out` -  amount of output token
-    ///
-    pub fn swap_base_output(ctx: Context<Swap>, max_amount_in: u64, amount_out: u64) -> Result<()> {
+    /// Exact-output swap: exactly `amount_out` of the output token for at
+    /// most `max_amount_in` of the input token. Refused with
+    /// `GloballyPaused` while EscapeHub's Solana deployment is globally
+    /// stopped. Takes the same optional trailing trader as `swap_base_input`.
+    pub fn swap_base_output<'info>(
+        ctx: Context<'_, '_, 'info, 'info, Swap<'info>>,
+        max_amount_in: u64,
+        amount_out: u64,
+    ) -> Result<()> {
         instructions::swap_base_output(ctx, max_amount_in, amount_out)
+    }
+
+    /// Replace the market-cap-indexed fee table (the admin retunes the
+    /// post-graduation tier rates, never above the 1.8%
+    /// per-tier total). Admin-signed; validated like the init table; emits
+    /// `FeeTierTableUpdatedEvent` with the new table.
+    pub fn update_fee_tiers(ctx: Context<GlobalConfigAuthority>, fee_tiers: Vec<states::FeeTier>) -> Result<()> {
+        instructions::update_fee_tiers(ctx, fee_tiers)
+    }
+
+    /// Propose the next admin (two-step transfer, step 1). Admin-signed; replaces
+    /// any earlier proposal, and the default (all-zero) key withdraws the
+    /// pending one. Emits `AdminProposedEvent`.
+    pub fn propose_admin(ctx: Context<GlobalConfigAuthority>, new_admin: Pubkey) -> Result<()> {
+        instructions::propose_admin(ctx, new_admin)
+    }
+
+    /// Accept a pending admin proposal (two-step transfer, step 2). Signed by the
+    /// proposed key, which becomes the admin. Emits `AdminTransferredEvent`.
+    pub fn accept_admin(ctx: Context<GlobalConfigAuthority>) -> Result<()> {
+        instructions::accept_admin(ctx)
+    }
+
+    /// Replace the allowlisted wSOL protocol-treasury list. Admin-signed;
+    /// validated like the init list. Emits `ProtocolTreasuriesUpdatedEvent`
+    /// with the new list.
+    pub fn update_protocol_treasuries(
+        ctx: Context<GlobalConfigAuthority>,
+        protocol_treasuries: Vec<Pubkey>,
+    ) -> Result<()> {
+        instructions::update_protocol_treasuries(ctx, protocol_treasuries)
     }
 }

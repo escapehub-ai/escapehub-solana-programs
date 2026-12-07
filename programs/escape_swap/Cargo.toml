@@ -1,45 +1,55 @@
 [package]
-name = "raydium-cp-swap"
+name = "escape-swap"
 version = "0.2.0"
-description = "Raydium constant product AMM, supports Token2022 and without Openbook"
+description = "EscapeSwap — the canonical post-graduation constant-product pool program (Token-2022 base, wSOL quote)"
 edition = "2021"
 publish = false
 
 [lib]
 crate-type = ["cdylib", "lib"]
-name = "raydium_cp_swap"
+name = "escape_swap"
 
 [features]
 no-entrypoint = []
+no-idl = []
 no-log-ix-name = []
 cpi = ["no-entrypoint"]
-default = []
-enable-log = []
-devnet = []
-client = []
+# The program is always built without Anchor's on-chain IDL instructions
+# (`no-idl`): an IDL-tagged instruction answers `IdlInstructionStub`, so no IDL
+# account can ever be created or written on-chain. `lib.rs` refuses to compile
+# without the feature. The IDL JSON is still generated off-chain through the
+# `idl-build` feature (an off-chain IDL generator), which does not depend on it.
+default = ["no-idl"]
 idl-build = ["anchor-lang/idl-build", "anchor-spl/idl-build"]
+# Build for Solana mainnet (default: devnet). The program ids are escape_fee's
+# (escape_fee/src/program_ids.rs, the one place every EscapeHub program id is
+# written), so this turns on escape_fee's `mainnet` feature: this program's own
+# id and the ids it pins of escape_fee and escape_curve are then mainnet's.
+mainnet = ["escape-fee/mainnet"]
 
 [dependencies]
-anchor-lang = { version = "0.32.1", features = ["init-if-needed", "event-cpi"] }
-anchor-spl = { version = "0.32.1", features = ["memo", "metadata"] }
+# `event-cpi`: every event is delivered as a self-CPI (see `evcpi.rs`), which
+# needs Anchor's generated `__event_dispatch` entry point.
+anchor-lang = { workspace = true, features = ["event-cpi"] }
+anchor-spl = { workspace = true }
+# The security.txt section compiled into the deployed program (`security_txt!`
+# in lib.rs), which explorers read for the security contact.
+solana-security-txt = "=1.1.3"
+
+# Creator-fee routing CPI target (`deposit_fee`), the build network's id table
+# (`escape_fee::with_program_id!`, this program's own id), and the compile-time
+# ids of escape_fee itself (`escape_fee::ID`) and of escape_curve
+# (`escape_fee::ESCAPE_CURVE_PROGRAM_ID`).
+escape-fee = { path = "../escape_fee", features = ["cpi"] }
 
 uint = "0.10.0"
-solana-security-txt = "1.1.1"
 bytemuck = { version = "1.4.0", features = ["derive", "min_const_generics"] }
-arrayref = { version = "0.3.6" }
+# The swap's named trader (creator_fee_bridge.rs `resolve_trader`): the
+# instructions-sysvar read of the executing top-level instruction, which must
+# list the trader as a signer of the transaction.
+solana-instructions-sysvar = "2.2.2"
 
 [dev-dependencies]
-spl-math = { version = "0.3", features = ["no-entrypoint"] }
-quickcheck = "1.0.3"
 proptest = "1.0"
-rand = "0.9.0"
-
-[profile.release]
-lto = "fat"
-codegen-units = 1
-panic = "abort"
-overflow-checks = true
-[profile.release.build-override]
-opt-level = 3
-incremental = false
-codegen-units = 1
+# Unit tests: the runtime's instructions-sysvar serializer (BorrowedInstruction).
+solana-instruction = "2.3.3"
