@@ -1,13 +1,8 @@
-///! 128 and 256 bit numbers
-///! U128 is more efficient that u128
-///! https://github.com/solana-labs/solana/issues/19549
+//! Wide-integer helpers. `U128` (a `uint` crate type) is more efficient than
+//! the native `u128` on SBF: https://github.com/solana-labs/solana/issues/19549
 use uint::construct_uint;
 construct_uint! {
     pub struct U128(2);
-}
-
-construct_uint! {
-    pub struct U256(4);
 }
 
 pub trait CheckedCeilDiv: Sized {
@@ -23,19 +18,5 @@ impl CheckedCeilDiv for u128 {
             quotient = quotient.checked_add(1)?;
         }
         Some(quotient)
-    }
-}
-
-pub trait DownCast {
-    fn to_u64(&self) -> Option<u64>;
-}
-
-impl DownCast for u128 {
-    fn to_u64(&self) -> Option<u64> {
-        if *self > u64::MAX as u128 {
-            None
-        } else {
-            Some(*self as u64)
-        }
     }
 }

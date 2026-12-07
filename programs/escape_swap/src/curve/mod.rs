@@ -4,6 +4,9 @@ pub mod calculator;
 pub mod constant_product;
 pub mod fees;
 
+#[cfg(test)]
+mod fee_regression_tests;
+
 pub use calculator::*;
 pub use constant_product::*;
 pub use fees::*;
