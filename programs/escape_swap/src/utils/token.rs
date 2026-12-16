@@ -2,24 +2,13 @@ use crate::error::ErrorCode;
 use anchor_lang::{prelude::*, system_program};
 use anchor_spl::token_2022::spl_token_2022::{
     self,
-    extension::{
-        transfer_fee::{TransferFeeConfig, MAX_FEE_BASIS_POINTS},
-        BaseStateWithExtensions, ExtensionType, StateWithExtensions,
-    },
+    extension::{BaseStateWithExtensions, ExtensionType, StateWithExtensions},
 };
 use anchor_spl::{
-    token::{Token, TokenAccount},
+    token::TokenAccount,
     token_2022::{self},
-    token_interface::{initialize_account3, InitializeAccount3, Mint},
+    token_interface::{initialize_account3, InitializeAccount3},
 };
-use std::collections::HashSet;
-
-const MINT_WHITELIST: [&'static str; 4] = [
-    "HVbpJAQGNpkgBaYBZQBR1t7yFdvaYVp2vCQQfKKEN4tM",
-    "Crn4x1Y2HUKko7ox2EZMT6N2t2ZyH7eKtwkBGVnhEq1g",
-    "FrBfWJ4qE5sCzKm3k3JaAtqZcXUh4LvJygDeketsrsH4",
-    "2b1kV6DkPAnxd5ixfnxCpjxmKwqjjaYmCZfHsFu24GXo",
-];
 
 pub fn transfer_from_user_to_pool_vault<'a>(
     authority: AccountInfo<'a>,
@@ -77,6 +66,31 @@ pub fn transfer_from_pool_vault_to_user<'a>(
     )
 }
 
+/// Close a token account, crediting its lamports (rent + any wrapped balance)
+/// to `destination`. For a wSOL token account this is the creator-fee unwrap
+/// step:
+/// closing a wrapped-SOL account hands its lamports to the destination as
+/// **native SOL**, so the carved creator-fee wSOL routed into a transient
+/// swapper-owned wSOL account becomes native lamports the swapper can then pay
+/// into `escape_fee::deposit_fee`. `authority` must be the account's
+/// token-account authority AND a transaction signer (the swapper) — no
+/// `invoke_signed`; the swapper's outer signature carries through the CPI.
+pub fn close_token_account<'a>(
+    authority: AccountInfo<'a>,
+    token_account: AccountInfo<'a>,
+    destination: AccountInfo<'a>,
+    token_program: AccountInfo<'a>,
+) -> Result<()> {
+    token_2022::close_account(CpiContext::new(
+        token_program,
+        token_2022::CloseAccount {
+            account: token_account,
+            destination,
+            authority,
+        },
+    ))
+}
+
 /// Issue a spl_token `MintTo` instruction.
 pub fn token_mint_to<'a>(
     authority: AccountInfo<'a>,
@@ -122,84 +136,11 @@ pub fn token_burn<'a>(
     )
 }
 
-/// Calculate the fee for output amount
-pub fn get_transfer_inverse_fee(mint_info: &AccountInfo, post_fee_amount: u64) -> Result<u64> {
-    if *mint_info.owner == Token::id() {
-        return Ok(0);
-    }
-    if post_fee_amount == 0 {
-        return err!(ErrorCode::InvalidInput);
-    }
-    let mint_data = mint_info.try_borrow_data()?;
-    let mint = StateWithExtensions::<spl_token_2022::state::Mint>::unpack(&mint_data)?;
-
-    let fee = if let Ok(transfer_fee_config) = mint.get_extension::<TransferFeeConfig>() {
-        let epoch = Clock::get()?.epoch;
-
-        let transfer_fee = transfer_fee_config.get_epoch_fee(epoch);
-        if u16::from(transfer_fee.transfer_fee_basis_points) == MAX_FEE_BASIS_POINTS {
-            u64::from(transfer_fee.maximum_fee)
-        } else {
-            let transfer_fee = transfer_fee_config
-                .calculate_inverse_epoch_fee(epoch, post_fee_amount)
-                .unwrap();
-            let transfer_fee_for_check = transfer_fee_config
-                .calculate_epoch_fee(epoch, post_fee_amount.checked_add(transfer_fee).unwrap())
-                .unwrap();
-            if transfer_fee != transfer_fee_for_check {
-                return err!(ErrorCode::TransferFeeCalculateNotMatch);
-            }
-            transfer_fee
-        }
-    } else {
-        0
-    };
-    Ok(fee)
-}
-
-/// Calculate the fee for input amount
-pub fn get_transfer_fee(mint_info: &AccountInfo, pre_fee_amount: u64) -> Result<u64> {
-    if *mint_info.owner == Token::id() {
-        return Ok(0);
-    }
-    let mint_data = mint_info.try_borrow_data()?;
-    let mint = StateWithExtensions::<spl_token_2022::state::Mint>::unpack(&mint_data)?;
-
-    let fee = if let Ok(transfer_fee_config) = mint.get_extension::<TransferFeeConfig>() {
-        transfer_fee_config
-            .calculate_epoch_fee(Clock::get()?.epoch, pre_fee_amount)
-            .unwrap()
-    } else {
-        0
-    };
-    Ok(fee)
-}
-
-pub fn is_supported_mint(mint_account: &InterfaceAccount<Mint>) -> Result<bool> {
-    let mint_info = mint_account.to_account_info();
-    if *mint_info.owner == Token::id() {
-        return Ok(true);
-    }
-    let mint_whitelist: HashSet<&str> = MINT_WHITELIST.into_iter().collect();
-    if mint_whitelist.contains(mint_account.key().to_string().as_str()) {
-        return Ok(true);
-    }
-    let mint_data = mint_info.try_borrow_data()?;
-    let mint = StateWithExtensions::<spl_token_2022::state::Mint>::unpack(&mint_data)?;
-    let extensions = mint.get_extension_types()?;
-    for e in extensions {
-        if e != ExtensionType::TransferFeeConfig
-            && e != ExtensionType::MetadataPointer
-            && e != ExtensionType::TokenMetadata
-            && e != ExtensionType::InterestBearingConfig
-            && e != ExtensionType::ScaledUiAmount
-        {
-            return Ok(false);
-        }
-    }
-    Ok(true)
-}
-
+/// Create and initialize a token account at a PDA of this program
+/// (`signer_seeds`) — a pool vault, or a swap's program-created creator-fee
+/// transient — sized for the mint's required account extensions and owned by
+/// `token_program`, with `authority` as its owner. Rent comes from `payer`
+/// after any pre-fund is drained to it (see [`create_or_allocate_account`]).
 pub fn create_token_account<'a>(
     authority: &AccountInfo<'a>,
     payer: &AccountInfo<'a>,
@@ -243,57 +184,58 @@ pub fn create_token_account<'a>(
     ))
 }
 
+/// Create the PDA `target_account` (`signer_seeds`) with `space` bytes, owned
+/// by `program_id`, at exactly its rent-exempt minimum paid by `payer`.
+///
+/// Pre-fund immunity: the target is a derivable, still-uninitialized,
+/// system-owned PDA, so anyone can `system_program::transfer` lamports to it
+/// before pool creation. For a NATIVE (wSOL) vault that surplus would be
+/// wrapped into the tradeable `amount` by `initialize_account3` and inflate the
+/// opening price. Any pre-existing lamports are therefore swept back to the
+/// payer (the escape_curve `curve_vault`, signed by THIS account's PDA seeds)
+/// first, so the account is created FRESH at exactly the rent-exempt minimum →
+/// `amount = 0`, and the caller's seed transfer is the only liquidity. The
+/// escape_curve graduation caller snapshots each of these accounts (both
+/// vaults and the pool state) and quarantines the drained surplus in
+/// curve_vault (it is NOT re-swept into the pool). The Anchor-`init` accounts
+/// (`lp_mint` / `caller_lp_token`) do not pass through here; a pre-fund there
+/// only reduces the curve-paid rent top-up, so the caller quarantines just that
+/// rent subsidy (`min(pre-fund, actual rent)`).
 pub fn create_or_allocate_account<'a>(
     program_id: &Pubkey,
     payer: AccountInfo<'a>,
     system_program: AccountInfo<'a>,
     target_account: AccountInfo<'a>,
-    siger_seed: &[&[u8]],
+    signer_seeds: &[&[u8]],
     space: usize,
 ) -> Result<()> {
-    let rent = Rent::get()?;
-    let current_lamports = target_account.lamports();
-
-    if current_lamports == 0 {
-        let lamports = rent.minimum_balance(space);
-        let cpi_accounts = system_program::CreateAccount {
-            from: payer,
-            to: target_account.clone(),
-        };
-        let cpi_context = CpiContext::new(system_program.clone(), cpi_accounts);
-        system_program::create_account(
-            cpi_context.with_signer(&[siger_seed]),
-            lamports,
-            u64::try_from(space).unwrap(),
-            program_id,
+    let prefund = target_account.lamports();
+    if prefund > 0 {
+        system_program::transfer(
+            CpiContext::new(
+                system_program.clone(),
+                system_program::Transfer {
+                    from: target_account.clone(),
+                    to: payer.clone(),
+                },
+            )
+            .with_signer(&[signer_seeds]),
+            prefund,
         )?;
-    } else {
-        let required_lamports = rent
-            .minimum_balance(space)
-            .max(1)
-            .saturating_sub(current_lamports);
-        if required_lamports > 0 {
-            let cpi_accounts = system_program::Transfer {
-                from: payer.to_account_info(),
-                to: target_account.clone(),
-            };
-            let cpi_context = CpiContext::new(system_program.clone(), cpi_accounts);
-            system_program::transfer(cpi_context, required_lamports)?;
-        }
-        let cpi_accounts = system_program::Allocate {
-            account_to_allocate: target_account.clone(),
-        };
-        let cpi_context = CpiContext::new(system_program.clone(), cpi_accounts);
-        system_program::allocate(
-            cpi_context.with_signer(&[siger_seed]),
-            u64::try_from(space).unwrap(),
-        )?;
-
-        let cpi_accounts = system_program::Assign {
-            account_to_assign: target_account.clone(),
-        };
-        let cpi_context = CpiContext::new(system_program.clone(), cpi_accounts);
-        system_program::assign(cpi_context.with_signer(&[siger_seed]), program_id)?;
     }
-    Ok(())
+
+    let space_u64 = u64::try_from(space).map_err(|_| error!(ErrorCode::MathOverflow))?;
+    system_program::create_account(
+        CpiContext::new(
+            system_program,
+            system_program::CreateAccount {
+                from: payer,
+                to: target_account,
+            },
+        )
+        .with_signer(&[signer_seeds]),
+        Rent::get()?.minimum_balance(space),
+        space_u64,
+        program_id,
+    )
 }

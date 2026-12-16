@@ -39,14 +39,14 @@ dependencies and produces empty binaries for them.
 Compare each hash with the deployed program:
 
 ```bash
-solana-verify get-program-hash -u mainnet-beta <program id>
+solana-verify get-program-hash -u https://api.mainnet-beta.solana.com <program id>
 ```
 
 | Program      | Executable hash |
 |--------------|-----------------|
 | Escape Curve | `fb518e568a0ac36c122a9f9bbd54748e1942354acd6793b74f9a9a3064ae85d7` |
 | Escape Fee   | `159ca0f3aca96de4d43e54b356b30497c0e448c0db51473d2f9245d1416dbc3e` |
-| EscapeSwap   | `9c2801126dec4411cb5499aad5e5c4ab63f8e01442e738c76fd166302b988ebb` |
+| EscapeSwap   | `c24f99dbfc97d8dca4c655b8471171c5696b1d41a78d68189181bc3118ca36af` |
 
 ## Security
 
