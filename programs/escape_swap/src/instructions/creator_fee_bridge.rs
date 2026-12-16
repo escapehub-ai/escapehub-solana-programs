@@ -1,5 +1,5 @@
 //! The creator-fee bridge both swap handlers run, the swap's trader, and the
-//! two accepted forms of the transient wSOL account.
+//! transient wSOL account the bridge uses (slot #21).
 //!
 //! ## The bridge
 //!
@@ -14,7 +14,8 @@
 //!   3. deposit — `deposit_fee` pulls exactly `creator_fee_quote` lamports from
 //!      the trader into the coin's Cashback accumulator or Sharing fee vault.
 //! The trader only passes the fee on: it receives the fee at the close, pays the
-//! same amount to `deposit_fee`, and gets the transient's rent back.
+//! same amount to `deposit_fee`, and gets the transient's rent back. A swap that
+//! carves no creator fee (a zero-creator tier) skips all three steps.
 //!
 //! ## The trader
 //!
@@ -41,32 +42,31 @@
 //! the router's. Naming a trader moves none of the swap's tokens to or from
 //! it, and the trader need not own the token accounts that traded.
 //!
-//! ## The two transient forms (slot #21)
+//! ## The transient (slot #21)
 //!
-//! * Client-created (the form EscapeHub's own app builds): a new wSOL token
-//!   account that the client creates and initializes in the same transaction.
-//!   It must be a wSOL account of the quote token program, empty, not the
-//!   trader's canonical wSOL ATA, and owned by the trader (the payer unless a
-//!   trader is named). The swap checks all of this before it moves anything
-//!   into the account.
-//! * Program-created: the PDA `[CREATOR_FEE_TRANSIENT_SEED, trader]` of this
-//!   program, passed uninitialized. The swap creates it (the trader pays the
-//!   rent; any lamports already sent to the address are swept to the trader
-//!   first, so a prefund cannot block it), initializes it as a wSOL account
-//!   owned by the trader, carves into it and closes it in the same
-//!   instruction. Only this program can sign for the address and the swap
-//!   always closes it, so the account never outlives the instruction. A swap
-//!   that carves no creator fee (a zero-creator tier) neither creates nor
-//!   closes it.
-//! A swap therefore needs no setup instruction when it uses the program-created
-//! form, which a router sending one swap instruction requires.
+//! Slot #21 must be the trader's program-created account: the PDA
+//! `[CREATOR_FEE_TRANSIENT_SEED, trader]` of this program, passed
+//! uninitialized. Any other account is refused with error 6060
+//! (`CreatorFeeTransientNotProgramCreated`) on every swap, including one that
+//! carves no creator fee, so the whole swap fails and nothing it moved stays.
+//! The swap creates the account (the trader pays the rent; any lamports
+//! already sent to the address are swept to the trader first, so a prefund
+//! cannot block it), initializes it as a wSOL account owned by the trader,
+//! carves into it and closes it in the same instruction. Only this program
+//! can sign for the address and the swap always closes it, so the account
+//! never outlives the instruction. A swap that carves no creator fee (a
+//! zero-creator tier) neither creates nor closes it.
+//! A swap therefore needs no setup instruction, which a router sending one
+//! swap instruction requires.
+//!
+//! `creator_fee_transient_address` derives the address and
+//! `require_program_created_transient` compares slot #21 with it;
+//! `run_creator_fee_bridge` calls that check before anything else.
 
 use crate::error::ErrorCode;
 use crate::instructions::Swap;
 use crate::utils::token::{close_token_account, create_token_account, transfer_from_pool_vault_to_user};
-use crate::QUOTE_MINT;
 use anchor_lang::prelude::*;
-use anchor_spl::token::TokenAccount;
 
 /// Seed of the program-created transient `[CREATOR_FEE_TRANSIENT_SEED, trader]`.
 pub const CREATOR_FEE_TRANSIENT_SEED: &[u8] = b"creator_fee_transient";
@@ -74,6 +74,15 @@ pub const CREATOR_FEE_TRANSIENT_SEED: &[u8] = b"creator_fee_transient";
 /// The program-created transient address of `trader`, with its bump.
 pub fn creator_fee_transient_address(trader: &Pubkey) -> (Pubkey, u8) {
     Pubkey::find_program_address(&[CREATOR_FEE_TRANSIENT_SEED, trader.as_ref()], &crate::ID)
+}
+
+/// The bump of `trader`'s program-created transient when `transient` is that
+/// account; otherwise `CreatorFeeTransientNotProgramCreated`. The bridge signs
+/// for the address with this bump.
+fn require_program_created_transient(transient: &Pubkey, trader: &Pubkey) -> Result<u8> {
+    let (program_created, bump) = creator_fee_transient_address(trader);
+    require_keys_eq!(*transient, program_created, ErrorCode::CreatorFeeTransientNotProgramCreated);
+    Ok(bump)
 }
 
 /// The swap's trader: the first remaining account when one is passed, otherwise
@@ -152,102 +161,64 @@ pub(crate) fn run_creator_fee_bridge<'info>(
 ) -> Result<()> {
     let transient = accounts.creator_fee_transient_wsol.to_account_info();
     let trader_key = trader.key();
-    let (program_created, bump) = creator_fee_transient_address(&trader_key);
+    // Checked before the zero-fee return, so a swap that carves no creator
+    // fee is held to the same slot #21 rule as one that does.
+    let bump = require_program_created_transient(&transient.key(), &trader_key)?;
 
-    if transient.key() == program_created {
-        if creator_fee_quote == 0 {
-            // Nothing to unwrap: the account is neither created nor closed.
-            return Ok(());
-        }
-        let bump_seed = [bump];
-        let seeds: &[&[u8]] = &[CREATOR_FEE_TRANSIENT_SEED, trader_key.as_ref(), &bump_seed];
-        create_token_account(
-            trader,
-            trader,
-            &transient,
-            &quote.mint,
-            &accounts.system_program.to_account_info(),
-            &quote.token_program,
-            seeds,
-        )?;
-    } else {
-        require_client_created_transient(&transient, &trader_key, &quote.token_program.key())?;
+    if creator_fee_quote == 0 {
+        // Nothing to unwrap: the account is neither created nor closed.
+        return Ok(());
     }
 
-    if creator_fee_quote > 0 {
-        transfer_from_pool_vault_to_user(
-            accounts.authority.to_account_info(),
-            quote.vault.clone(),
-            transient.clone(),
-            quote.mint.clone(),
-            quote.token_program.clone(),
-            creator_fee_quote,
-            quote.decimals,
-            &[&[crate::AUTH_SEED.as_bytes(), &[pool_auth_bump]]],
-        )?;
-    }
+    let bump_seed = [bump];
+    let seeds: &[&[u8]] = &[CREATOR_FEE_TRANSIENT_SEED, trader_key.as_ref(), &bump_seed];
+    create_token_account(
+        trader,
+        trader,
+        &transient,
+        &quote.mint,
+        &accounts.system_program.to_account_info(),
+        &quote.token_program,
+        seeds,
+    )?;
 
-    // Always closed — a client-created transient also on a zero-fee tier, so
-    // its rent never leaks; the trader signs as the account's owner.
+    transfer_from_pool_vault_to_user(
+        accounts.authority.to_account_info(),
+        quote.vault.clone(),
+        transient.clone(),
+        quote.mint.clone(),
+        quote.token_program.clone(),
+        creator_fee_quote,
+        quote.decimals,
+        &[&[crate::AUTH_SEED.as_bytes(), &[pool_auth_bump]]],
+    )?;
+
+    // Closed to the trader, which signs as the account's owner: the carved
+    // fee and the rent it fronted come back as native SOL.
     close_token_account(trader.clone(), transient, trader.clone(), quote.token_program.clone())?;
 
-    if creator_fee_quote > 0 {
-        crate::instructions::fee_routing::deposit_creator_fee_cpi(
-            &accounts.fee_program,
-            &accounts.fee_router_config,
-            &accounts.cpi_authority,
-            cpi_authority_bump,
-            &accounts.routing_config,
-            accounts.base_mint.to_account_info(),
-            &accounts.creator_fee_destination,
-            trader.clone(),
-            &accounts.system_program,
-            &accounts.fee_event_authority,
-            creator_fee_quote,
-        )?;
-    }
-    Ok(())
-}
-
-/// The client-created form's checks: a wSOL account of the quote token program,
-/// owned by the trader, empty, and not the trader's canonical wSOL ATA.
-///
-/// The swap always closes the account, so these checks protect the trader: an
-/// account with a balance would have that balance unwrapped, and a canonical
-/// ATA would be destroyed.
-fn require_client_created_transient(
-    transient: &AccountInfo,
-    trader: &Pubkey,
-    quote_token_program: &Pubkey,
-) -> Result<()> {
-    require_keys_eq!(
-        *transient.owner,
-        *quote_token_program,
-        ErrorCode::CreatorFeeTransientTokenProgramMismatch
-    );
-    let account = {
-        let data = transient.try_borrow_data()?;
-        TokenAccount::try_deserialize(&mut &data[..])?
-    };
-    require_keys_eq!(account.mint, QUOTE_MINT, ErrorCode::CreatorFeeTransientMintMismatch);
-    require_keys_eq!(account.owner, *trader, ErrorCode::CreatorFeeTransientOwnerMismatch);
-    require!(account.amount == 0, ErrorCode::CreatorFeeTransientNotEmpty);
-    require_keys_neq!(
-        transient.key(),
-        anchor_spl::associated_token::get_associated_token_address(trader, &QUOTE_MINT),
-        ErrorCode::CreatorFeeTransientIsCanonicalAta
-    );
+    crate::instructions::fee_routing::deposit_creator_fee_cpi(
+        &accounts.fee_program,
+        &accounts.fee_router_config,
+        &accounts.cpi_authority,
+        cpi_authority_bump,
+        &accounts.routing_config,
+        accounts.base_mint.to_account_info(),
+        &accounts.creator_fee_destination,
+        trader.clone(),
+        &accounts.system_program,
+        &accounts.fee_event_authority,
+        creator_fee_quote,
+    )?;
     Ok(())
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::QUOTE_MINT;
     use anchor_lang::solana_program::instruction::{AccountMeta, Instruction};
-    use anchor_lang::solana_program::program_option::COption;
     use solana_instruction::{BorrowedAccountMeta, BorrowedInstruction};
-    use anchor_lang::solana_program::program_pack::Pack;
-    use anchor_spl::token::spl_token::state::{Account as SplAccount, AccountState};
 
     fn info<'a>(
         key: &'a Pubkey,
@@ -395,55 +366,34 @@ mod tests {
         }
     }
 
-    fn wsol_account(owner: Pubkey, amount: u64) -> Vec<u8> {
-        let mut data = vec![0u8; SplAccount::LEN];
-        SplAccount::pack(
-            SplAccount {
-                mint: QUOTE_MINT,
-                owner,
-                amount,
-                delegate: COption::None,
-                state: AccountState::Initialized,
-                is_native: COption::Some(2_039_280),
-                delegated_amount: 0,
-                close_authority: COption::None,
-            },
-            &mut data,
-        )
-        .unwrap();
-        data
+    #[test]
+    fn only_the_traders_program_created_account_is_accepted() {
+        let trader = Pubkey::new_unique();
+        let (program_created, bump) = creator_fee_transient_address(&trader);
+        assert_eq!(require_program_created_transient(&program_created, &trader).unwrap(), bump);
+
+        let refused = |transient: Pubkey| error_code(require_program_created_transient(&transient, &trader).unwrap_err());
+        let not_program_created = 6000 + ErrorCode::CreatorFeeTransientNotProgramCreated as u32;
+        // A random address, the trader's canonical wSOL ATA, another trader's
+        // program-created account and the trader itself are all refused with
+        // the same error.
+        assert_eq!(refused(Pubkey::new_unique()), not_program_created);
+        assert_eq!(
+            refused(anchor_spl::associated_token::get_associated_token_address(&trader, &QUOTE_MINT)),
+            not_program_created
+        );
+        assert_eq!(refused(creator_fee_transient_address(&Pubkey::new_unique()).0), not_program_created);
+        assert_eq!(refused(trader), not_program_created);
     }
 
     #[test]
-    fn the_client_created_form_keeps_its_checks_against_the_trader() {
-        let token_program = anchor_spl::token::ID;
-        let trader = Pubkey::new_unique();
-        let other = Pubkey::new_unique();
-        let key = Pubkey::new_unique();
-        let check = |owner: Pubkey, amount: u64, key: Pubkey, program: Pubkey| {
-            let mut data = wsol_account(owner, amount);
-            let mut lamports = 2_039_280u64;
-            let account = info(&key, false, true, &mut lamports, &mut data, &program);
-            require_client_created_transient(&account, &trader, &token_program)
-        };
-        assert!(check(trader, 0, key, token_program).is_ok());
-        let code = |r: Result<()>| error_code(r.unwrap_err());
-        assert_eq!(
-            code(check(other, 0, key, token_program)),
-            6000 + ErrorCode::CreatorFeeTransientOwnerMismatch as u32
-        );
-        assert_eq!(
-            code(check(trader, 1, key, token_program)),
-            6000 + ErrorCode::CreatorFeeTransientNotEmpty as u32
-        );
-        let canonical = anchor_spl::associated_token::get_associated_token_address(&trader, &QUOTE_MINT);
-        assert_eq!(
-            code(check(trader, 0, canonical, token_program)),
-            6000 + ErrorCode::CreatorFeeTransientIsCanonicalAta as u32
-        );
-        assert_eq!(
-            code(check(trader, 0, key, Pubkey::new_unique())),
-            6000 + ErrorCode::CreatorFeeTransientTokenProgramMismatch as u32
-        );
+    fn error_codes_have_their_fixed_numbers() {
+        // The numbers clients see for the curve-result fee check, the admin
+        // check, the named-trader signature check and the creator-fee
+        // transient check.
+        assert_eq!(u32::from(ErrorCode::UnexpectedCurveResultFee), 6047);
+        assert_eq!(u32::from(ErrorCode::NotAdmin), 6053);
+        assert_eq!(u32::from(ErrorCode::TraderMustSignTheTransaction), 6059);
+        assert_eq!(u32::from(ErrorCode::CreatorFeeTransientNotProgramCreated), 6060);
     }
 }
