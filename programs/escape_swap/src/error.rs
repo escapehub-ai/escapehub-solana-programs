@@ -106,20 +106,14 @@ pub enum ErrorCode {
     ProtocolFeeDestinationTokenProgramMismatch,
     #[msg("Curve result fee field non-zero where EscapeSwap requires zero (fund_fee always 0; creator_fee 0 on sells where it is computed off-curve)")]
     UnexpectedCurveResultFee,
-    #[msg("creator_fee_transient_wsol mint must be wrapped SOL; the carved creator fee is unwrapped to native SOL through it")]
-    CreatorFeeTransientMintMismatch,
-    #[msg("creator_fee_transient_wsol must be owned (token-account authority) by the swapper so close_account credits the carved fee back as native SOL")]
-    CreatorFeeTransientOwnerMismatch,
-    #[msg("creator_fee_transient_wsol owning token program must match the direction-resolved quote token program")]
-    CreatorFeeTransientTokenProgramMismatch,
-    #[msg("creator_fee_transient_wsol must be a fresh zero-balance account; close_account must only ever unwrap the carved fee, never pre-existing swapper wSOL")]
-    CreatorFeeTransientNotEmpty,
-    #[msg("creator_fee_transient_wsol must not be the swapper's canonical wSOL ATA; it is closed per trade, so pass a fresh ephemeral account")]
-    CreatorFeeTransientIsCanonicalAta,
+    // Clients identify errors by these numbers. `NotAdmin` sets its number
+    // (6053) explicitly and each later variant takes the next number, so the
+    // numbers from `NotAdmin` on do not depend on the variants above it;
+    // `error_codes_have_their_fixed_numbers` checks this.
 
     // ---- Admin (fee tiers, two-step admin transfer, treasury list) ----
     #[msg("Signer is not the GlobalConfig admin")]
-    NotAdmin,
+    NotAdmin = 53,
     #[msg("No admin transfer is pending")]
     NoPendingAdmin,
     #[msg("Signer is not the pending GlobalConfig admin")]
@@ -136,4 +130,8 @@ pub enum ErrorCode {
     TraderNeedsInstructionsSysvar,
     #[msg("The named trader must sign the transaction itself: the executing top-level instruction must list it as a signer")]
     TraderMustSignTheTransaction,
+
+    // ---- The creator-fee transient ----
+    #[msg("creator_fee_transient_wsol must be the trader's program-created account ['creator_fee_transient', trader]")]
+    CreatorFeeTransientNotProgramCreated,
 }

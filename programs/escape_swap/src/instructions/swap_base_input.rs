@@ -47,8 +47,8 @@
 //! → native SOL) before the CPI pulls it from the trader. See the
 //! `creator_fee_quote` computation below and
 //! [`crate::instructions::creator_fee_bridge`] — the bridge, the swap's trader
-//! (the payer, or an optional trailing trader who signed the transaction) and the two accepted
-//! forms of the transient (client-created, or created by the swap at its PDA).
+//! (the payer, or an optional trailing trader who signed the transaction) and the transient
+//! account in slot #21.
 //!
 //! # Hard gates enforced before the swap math runs
 //!
@@ -347,21 +347,18 @@ pub struct Swap<'info> {
     /// then `close_account`d back to the trader, crediting it as native SOL
     /// (1:1) so `deposit_fee` can pull it natively.
     ///
-    /// Two forms are accepted (`creator_fee_bridge`):
-    ///   * client-created — a new wSOL account the client created and
-    ///     initialized in the same transaction (EscapeHub's own app). Because the
-    ///     swap always closes it, the swap checks that it is a wSOL account of
-    ///     the quote token program, owned by the trader, has `amount == 0`, and
-    ///     is not the trader's canonical wSOL ATA;
-    ///   * program-created — the PDA `[b"creator_fee_transient", trader]` of this
-    ///     program, passed uninitialized: the swap creates it (the trader fronts
-    ///     the rent; a prefund is swept to the trader first), carves into it and
-    ///     closes it back to the trader in the same instruction, so a router can
-    ///     send the swap as its one instruction.
+    /// The swap creates this account itself, in the same instruction, when it
+    /// carves a creator fee: the trader fronts the rent and gets it back with
+    /// the fee when the account is closed. No setup instruction is needed, so a
+    /// router can send the swap as its one instruction. A swap that carves no
+    /// creator fee neither creates nor closes it. The address this slot accepts
+    /// and the error for any other account are set out under "The transient
+    /// (slot #21)" in [`crate::instructions::creator_fee_bridge`].
     ///
-    /// CHECK: SAFETY — validated (client-created) or created (program-created)
-    /// by `creator_fee_bridge::run_creator_fee_bridge` before anything moves
-    /// into it; any other account fails the client-created checks.
+    /// CHECK: SAFETY — `creator_fee_bridge::run_creator_fee_bridge` checks this
+    /// account against the slot #21 rule before it moves anything into it. A
+    /// failed check fails the whole swap, so the swap only carves into and
+    /// closes an account it created itself.
     #[account(mut)]
     pub creator_fee_transient_wsol: UncheckedAccount<'info>,
 

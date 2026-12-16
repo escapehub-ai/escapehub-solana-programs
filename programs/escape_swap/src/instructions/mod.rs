@@ -22,6 +22,6 @@ pub use update_fee_tiers::*;
 // helper out of `instructions::*`).
 pub mod fee_routing;
 
-// The creator-fee bridge both swap handlers run, the swap's trader and the two
-// accepted transient forms. Referenced by full path, not glob-exported.
+// The creator-fee bridge both swap handlers run, the swap's trader and the
+// program-created transient. Referenced by full path, not glob-exported.
 pub mod creator_fee_bridge;
